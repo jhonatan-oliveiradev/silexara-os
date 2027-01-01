@@ -1,0 +1,7 @@
+import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';
+import {fresh,validate,createTask,advanceTask,newWorkspace,changeWorkspace,saveNote,createMission,reviewMission} from '../web/state.mjs';
+const {instance}=await WebAssembly.instantiate(fs.readFileSync(new URL('../web/core.wasm',import.meta.url)),{});const c=instance.exports;c.__wasm_call_ctors?.();
+test('initial state is valid and does not fabricate connected agents',()=>{const s=fresh();assert.deepEqual(validate(s),s);assert.equal(s.agents.length,0)});
+test('workspace isolation',()=>{let s=fresh();createTask(s,'alpha');newWorkspace(s,'Second');assert.equal(s.workspaces[s.selected].tasks.length,0);changeWorkspace(s,0,c);assert.equal(s.workspaces[0].tasks[0].title,'alpha');advanceTask(s,s.workspaces[0].tasks[0].id,c);assert.equal(s.workspaces[0].tasks[0].status,1)});
+test('notes persist and import rejects broken state',()=>{let s=fresh();saveNote(s,'Testing');assert.equal(validate(JSON.parse(JSON.stringify(s))).workspaces[0].note,'Testing');assert.throws(()=>validate({...s,selected:99}));assert.throws(()=>validate({...s,version:2}));assert.throws(()=>createTask(s,'   '))});
+test('mission requires rights and explicit review',()=>{let s=fresh();assert.throws(()=>createMission(s,'x','offline',1,2,c));let m=createMission(s,'plan','offline',3,1,c);assert.equal(m.status,0);assert.throws(()=>reviewMission(s,m.id,1,c));reviewMission(s,m.id,0,c);reviewMission(s,m.id,1,c);assert.equal(m.status,2)});

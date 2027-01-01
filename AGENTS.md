@@ -1,0 +1,2 @@
+# Personal OS contributor guidance
+Use exact Blood 0.0.30, verify toolchain provenance, run tests before changes and keep UI/runtime boundaries. No account required, telemetry, secrets, automatic app installation, own machine mutation, provider lock-in or external sending. Actual agent execution requires a separate native consent broker and integration tests. Keep third-party applications optional, respect licenses and never claim mocked features are active. Preserve portable versioned JSON and Markdown export. For the architecture and v0.1 scope see docs/superpowers/specs.

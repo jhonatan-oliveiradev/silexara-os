@@ -1,0 +1,24 @@
+namespace personal_os
+test "task state only progresses through real states" {
+    assert task_next(0u32, 1u32) == 1u32
+    assert task_next(1u32, 1u32) == 2u32
+    assert task_next(2u32, 0u32) == 0u32
+    assert task_next(9u32, 1u32) == 255u32
+}
+test "permission subset denies unknown and missing rights" {
+    assert can_route(3u32, 1u32)
+    assert !can_route(1u32, 2u32)
+    assert !can_route(255u32, 128u32)
+    assert !can_route(0u32, 1u32)
+}
+test "workspace selection bounds" {
+    assert valid_workspace(0u32, 1u32)
+    assert !valid_workspace(1u32, 1u32)
+    assert !valid_workspace(0u32, 0u32)
+}
+test "mission status cannot silently execute" {
+    assert mission_next(0u32, 0u32) == 1u32
+    assert mission_next(0u32, 1u32) == 255u32
+    assert mission_next(1u32, 1u32) == 2u32
+    assert mission_next(2u32, 1u32) == 255u32
+}

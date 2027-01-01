@@ -1,0 +1,5 @@
+Package {
+    name: "personal_os"
+    version: "0.1.0"
+    ffi: Ffi { symbols: ["task_next", "can_route", "valid_workspace", "mission_next"] }
+}

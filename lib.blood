@@ -1,0 +1,30 @@
+namespace personal_os
+
+// 0=todo, 1=doing, 2=done; action 1 advances, 0 resets.
+@export("task_next")
+pub fn task_next(state: u32, action: u32) -> u32 {
+    if state > 2u32 || action > 1u32 { return 255u32 }
+    if action == 0u32 { return 0u32 }
+    if state == 2u32 { return 2u32 }
+    state + 1u32
+}
+
+// Only known scope bits: notes, task metadata, selected workspace, shell.
+@export("can_route")
+pub fn can_route(granted: u32, requested: u32) -> bool {
+    if granted > 15u32 || requested > 15u32 || requested == 0u32 { return false }
+    (granted & requested) == requested
+}
+
+@export("valid_workspace")
+pub fn valid_workspace(index: u32, total: u32) -> bool {
+    total > 0u32 && total <= 64u32 && index < total
+}
+
+// 0=draft, 1=reviewed, 2=queued locally. Never execution.
+@export("mission_next")
+pub fn mission_next(state: u32, action: u32) -> u32 {
+    if state == 0u32 && action == 0u32 { return 1u32 }
+    if state == 1u32 && action == 1u32 { return 2u32 }
+    255u32
+}

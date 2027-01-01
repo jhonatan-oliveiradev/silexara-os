@@ -1,0 +1,5 @@
+# Personal OS v0.1 — approved foundation
+Open-source, local-first personal computing workspace for any user; no mandatory account, cloud, NX service, telemetry or provider.
+Approach: browser preview with real Blood WebAssembly core and portable state, then native Linux host. Windows native Blood is experimental; don't install or modify an OS. A Linux distribution is not part of v0.1.
+Core owns state transitions, scope permissions and validation. Renderer owns presentation and persistence via versioned portable JSON. Optional adapters (Coucou, NX Workspace, ArtCraft, local or hosted AI) are not hard dependencies. No automatic installation, commands, tool access to files, or network calls in browser preview. Agent panel creates local mission requests but does not claim execution. UI: desktop workspace with keyboard launcher, notes, task views, agent registry, export/import and settings. Responsive, accessible, keyboard navigation; explicit errors.
+License: proposal MIT for original source, no third-party assets or trademarks bundled. No publication until user creates repo.
