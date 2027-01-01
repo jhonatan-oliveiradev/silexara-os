@@ -1,0 +1,4 @@
+import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';
+const read=p=>fs.readFileSync(new URL('../web/'+p,import.meta.url),'utf8');
+test('design system exposes 4px spacing scale and theme preferences',()=>{const css=read('style.css');for(const n of [0,4,8,12,16,20,24,28,32,36,40,48,56,64])assert.match(css,new RegExp('--space-'+n+':'));for(const m of ['prefers-reduced-motion','prefers-reduced-transparency','prefers-contrast','data-theme'])assert.ok(css.includes(m))});
+test('SVG icon definitions are centralized, no emoji in application markup',()=>{const html=read('index.html');assert.ok(!/\p{Extended_Pictographic}/u.test(html));const lib=read('icons.mjs');assert.match(lib,/export const icons/);assert.ok(html.includes('data-icon="settings"'));assert.ok(html.includes('id="theme-toggle"'))});
