@@ -136,6 +136,6 @@ run('Homologation',{
   const p=await open({size:[390,844]});await p.keyboard.press('Control+k');await p.keyboard.type('import');await p.keyboard.press('Enter');await settle(p);
   assert.equal(await btn(p,'Export backup').innerText(),'Export');assert.equal(await btn(p,'Import backup').innerText(),'Import');
   await p.locator('#import-file').setInputFiles({name:'b.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(design))});
-  assert.equal(await btn(p,'Replace data').locator('svg').count(),1);
+  await btn(p,'Replace data').waitFor();assert.equal(await btn(p,'Replace data').locator('svg').count(),1);
  },
 });

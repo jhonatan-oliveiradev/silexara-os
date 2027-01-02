@@ -21,6 +21,7 @@ Design System v0.4 replaces the single page of 0.2 with a desktop: menu bar, doc
 14. **Replacing data is all or nothing.** An import, a first restore or an empty start is written first and opened after. Without room, nothing changes. Unreadable data is copied before that under `silexara:state:recovery`, and `:2`, `:3` and so on when an earlier copy is there. If the copy does not fit, the data has to be saved to a file first. Data from a newer version is named as such and left alone.
 15. **A repair keeps the original and asks when in doubt.** Before replaced IDs are saved, the stored text of state and session is copied to `silexara:original`, or saved to a file when there is no room. An Undo lists the workspaces it can belong to. One goes back at once, more than one asks.
 16. **Tabs share data, not the place.** A tab reads what is stored before it changes or saves anything, and applies its unsaved text on top. The open workspace and its windows belong to the tab.
+17. **One motion system, on the browser's own animations.** `web/motion.mjs` samples a critically damped spring into the Web Animations API, moves only transform and opacity, and leaves nothing running. The theme spreads with a view transition, and changes at once where there is none. Details, measurements and limits: [motion-0.3.md](../motion-0.3.md).
 
 ## Where the code differs from Figma, on purpose
 | Figma | Code | Reason |

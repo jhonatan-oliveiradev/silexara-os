@@ -11,7 +11,7 @@ export function view(ctx){
   h('div',{class:'setup-titles'},h('p',{class:'date'},eyebrow),h('h1',{tabindex:'-1','data-key':'setup-title'},title),h('p',{class:'lead'},lead)),body,h('div',{class:'setup-actions'},actions))];
  const next=()=>{
   if(s.step===0)go(1);
-  else if(s.step===1){if(s.name.trim())go(2);else{s.error='Enter a name to continue.';ctx.refresh();ctx.focus('setup-name')}}
+  else if(s.step===1){if(s.name.trim())go(2);else{s.error='Enter a name to continue.';ctx.refresh();ctx.deny('setup-name')}}
   else ctx.run('finish-setup')};
  if(s.step===0)return page('Welcome','Your work stays here.','SILEXARA OS keeps tasks, notes and agent missions in one calm place, on this device.',
   h('ul',{class:'setup-facts'},FACTS.map(([name,text])=>h('li',null,icon(name),h('span',null,text)))),

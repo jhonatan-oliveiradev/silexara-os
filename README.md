@@ -20,7 +20,7 @@ SILEXARA brings workspaces, tasks, Markdown notes and agent mission drafts toget
 <p align="center"><img alt="Silexara 0.3 preview, Home in light" src="docs/assets/preview-0.3-light.webp" width="100%"></p>
 <p align="center"><img alt="Silexara 0.3 preview, two windows in dark" src="docs/assets/preview-0.3-dark.webp" width="100%"></p>
 
-*Actual Chromium captures with sample data. The cover above is original concept artwork from 0.2. [Side by side with the design](docs/comparison-0.3.md). [Review fixes](docs/review-fixes-0.3.md).*
+*Actual Chromium captures with sample data. The cover above is original concept artwork from 0.2. [Side by side with the design](docs/comparison-0.3.md). [Review fixes](docs/review-fixes-0.3.md). [Motion](docs/motion-0.3.md).*
 
 ## Try it
 
@@ -73,7 +73,7 @@ sh scripts/build.sh
 # Only the interface, without the Blood toolchain:
 node scripts/build-preview.mjs && node --test scripts/*.test.mjs
 # Browser checks, with Playwright installed. BROWSER can be chromium, firefox or webkit. CHROMIUM_PATH is optional:
-node scripts/qa.cjs && node scripts/qa-design.cjs && node scripts/qa-homologation.cjs
+node scripts/qa.cjs && node scripts/qa-design.cjs && node scripts/qa-homologation.cjs && node scripts/qa-motion.cjs
 # Screens with sample data, for review:
 node scripts/capture.cjs captures 2
 ```

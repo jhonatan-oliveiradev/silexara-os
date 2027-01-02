@@ -1,12 +1,13 @@
 import {fresh,validate,newWorkspace,changeWorkspace,createMission,reviewMission,registerAgent,setMissionScope,createNote,deleteNote,noteTitle,LIMITS,backup,renameTask,deleteTask,renameWorkspace,deleteWorkspace,discardMission,restore} from './state.mjs';
 import * as wm from './windows.mjs';
-import {KEYS,addNotice,noLayouts,readPrefs,readSaved,readSession,resolvePrefs} from './session.mjs';
+import {KEYS,addNotice,noLayouts,peek,readPrefs,readSaved,readSession,resolvePrefs} from './session.mjs';
 import {commandFor} from './shortcuts.mjs';
 import {symbol} from './icons.mjs';
 import {h,icon,swap,focusKey,arrowKeys} from './dom.mjs';
 import {badge,button,checkbox,divider,field,iconButton,select,toggle} from './components.mjs';
 import {ask,closePopup,launcher,menu,noticeCard,notices,popupOpenFor,sheet} from './dialogs.mjs';
-import {appear,play,towards,vanish} from './motion.mjs';
+import * as motion from './motion.mjs';
+import {appSkeleton,viewSkeleton} from './skeleton.mjs';
 import {clock,plural} from './format.mjs';
 import {SCOPES,noteList} from './apps/shared.mjs';
 import * as setup from './apps/setup.mjs';
@@ -22,9 +23,11 @@ const $=id=>document.getElementById(id),root=document.documentElement;
 const APPS={tasks,notes,files,agents,orla,settings};
 const DOCK=['launcher','|','home','tasks','notes','files','agents','orla','|','settings'],TABS=['home','tasks','notes','agents','more'];
 const NARROW=704;
+// A wait shorter than this shows nothing. The check of a save stays long enough to be seen.
+const WAIT=160,CHECK=1600;
 const media=Object.fromEntries(Object.entries({dark:'(prefers-color-scheme: dark)',opaque:'(prefers-reduced-transparency: reduce)',reduced:'(prefers-reduced-motion: reduce)',phone:'(max-width: 767px)'}).map(([k,q])=>[k,matchMedia(q)]));
 const read=key=>{try{return localStorage.getItem(key)}catch{return null}};
-let core,state=fresh(),session={layouts:noLayouts(),notices:[]},prefs=readPrefs(read(KEYS.prefs),read(KEYS.legacyTheme)),loadError=null,save={ok:true},saveTimer=0,toastTimer=0,refused=false,moved=false,original=null,keyMenu=false;
+let core,state=fresh(),session={layouts:noLayouts(),notices:[]},prefs=readPrefs(read(KEYS.prefs),read(KEYS.legacyTheme)),loadError=null,save={ok:true},saveTimer=0,toastTimer=0,checkTimer=0,refused=false,moved=false,original=null,keyMenu=false,drawing=false;
 const frames=new Map();
 const ui={filter:'all',draftTask:'',taskError:null,note:null,editing:null,section:null,setup:null};
 
@@ -35,11 +38,14 @@ const ctx={
  space:()=>state.workspaces[state.selected],now:()=>new Date(),run:(command,arg)=>run(command,arg),refresh:()=>refresh(),say:text=>{$('live').textContent='';requestAnimationFrame(()=>{$('live').textContent=text})},
  set(change){Object.assign(ui,change);refresh()},
  focus:key=>focusKey($('stage'),key),
+ // Not accepted: the field takes focus and shakes once. Its message is already drawn.
+ deny(key){if(ctx.focus(key))motion.refuse(document.activeElement)},
  // Structural changes: save at once and draw again.
  act(change){if(blocked())return false;sync();try{change()}catch(e){notify({tone:'error',title:'That did not work',body:e.message});return false}persist();refresh();return true},
  // Typing: save shortly after, and leave the field alone. When the text is refused, the field goes back to what was kept, and the reason is said once.
- write(field,kept,change){if(blocked())return false;if(!saveTimer)sync();try{change();waiting.set(field,change)}catch(e){const at=Math.min(field.selectionStart,kept.length);field.value=kept;field.setSelectionRange(at,at);if(!refused)notify({tone:'error',title:'That text was not added',body:e.message});refused=true;return false}refused=false;clearTimeout(saveTimer);saveTimer=setTimeout(flush,250);return true},
- prefer(change){prefs={...prefs,...change};store(KEYS.prefs,prefs);applyPrefs();refresh()},
+ write(field,kept,change){if(blocked())return false;if(!saveTimer)sync();try{change();waiting.set(field,change)}catch(e){const at=Math.min(field.selectionStart,kept.length);field.value=kept;field.setSelectionRange(at,at);if(!refused)notify({tone:'error',title:'That text was not added',body:e.message});refused=true;return false}refused=false;if(save.ok)showSave('pending');clearTimeout(saveTimer);saveTimer=setTimeout(flush,250);return true},
+ // `from` is the control that was used. A new theme spreads from its center.
+ prefer(change,from){const was=ctx.effective.theme;prefs={...prefs,...change};store(KEYS.prefs,prefs);const draw=()=>{applyPrefs();refresh()};if(ctx.effective.theme===was)draw();else motion.spread(motion.centerOf(from),draw)},
 };
 const systemPrefs=()=>({dark:media.dark.matches,opaque:media.opaque.matches,reduced:media.reduced.matches});
 function applyPrefs(){const on=ctx.effective;root.dataset.theme=on.theme;root.dataset.material=on.opaque?'opaque':'glass';root.dataset.motion=on.reduced?'reduced':'standard'}
@@ -51,7 +57,7 @@ function blocked(){if(!loadError)return false;notify({tone:'error',title:'Saved 
 function flush(){sync();persist()}
 function persist(){
  clearTimeout(saveTimer);saveTimer=0;waiting.clear();if(loadError)return;
- const ok=moved?storeMoved():store(KEYS.state,state);if(ok===save.ok)return;
+ const ok=moved?storeMoved():store(KEYS.state,state);if(ok&&save.ok&&root.dataset.ready)showSave('done');if(ok===save.ok)return;
  save={ok};renderStatus();refresh();
  if(!ok&&moved&&!original.kept)notify({tone:'error',title:'Changes are not saved',body:'Some IDs had to be repaired, and there is no room here to keep the original data. Save it to a file to go on.',action:{label:'Save original',command:'export-original'}});
  else if(!ok)notify({tone:'error',title:'Changes are not saved',body:'This browser has no room left, or its storage is off. Export a backup to keep your work.',action:{label:'Export backup',command:'export-backup'}});
@@ -77,16 +83,16 @@ function download(text,name,type){const url=URL.createObjectURL(new Blob([text],
 // ---- Layout -----------------------------------------------------------------------------------
 const layout=()=>session.layouts[ctx.space().id]??=wm.freshLayout();
 const stage=()=>({w:$('stage').clientWidth,h:$('stage').clientHeight});
-function setLayout(next,{focus=true,draw=true}={}){
+function setLayout(next,{focus=true,draw=true,hand}={}){
  const prev=layout();if(next===prev)return;sync();
- session.layouts[ctx.space().id]=next;saveSession();renderShell(prev,draw);if(focus)focusCurrent();
+ session.layouts[ctx.space().id]=next;saveSession();drawing=true;try{renderShell(prev,draw,hand)}finally{drawing=false}if(focus)focusCurrent();
 }
 function focusCurrent(){
  const app=wm.active(layout());
  if(app){const f=frames.get(app);if(!f.el.contains(document.activeElement))f.el.focus({preventScroll:true})}
  else if(!$(layout().view)?.contains(document.activeElement))$('stage').focus({preventScroll:true});
 }
-const dockItem=app=>$('dock').querySelector(`[data-app="${app}"]`);
+const dockTile=app=>$('dock').querySelector(`[data-app="${app}"] .dock-tile`);
 
 // ---- Window frames ---------------------------------------------------------------------------
 function createFrame(app){
@@ -99,39 +105,53 @@ function createFrame(app){
  el.querySelectorAll('.resize').forEach(x=>x.addEventListener('pointerdown',e=>drag(e,app,x.dataset.dir)));
  $('windows').append(el);return{el,bar,content,narrow:null};
 }
-function activate(app){if(wm.active(layout())!==app&&layout().view==='windows')setLayout(wm.focus(layout(),app),{focus:false,draw:false})}
+// Drawing puts focus back into the field it came from. That is not a choice of window.
+function activate(app){if(!drawing&&wm.active(layout())!==app&&layout().view==='windows')setLayout(wm.focus(layout(),app),{focus:false,draw:false})}
 function windowMenu(app,x,y){
- const win=wm.find(layout(),app),tile=wm.canTile(stage());
+ const win=wm.find(layout(),app),narrow=wm.canTile(stage())?null:'Too narrow';
  menu({label:`${APPS[app].info.title} window`,anchor:frames.get(app).bar.querySelector('.window-icon'),x,y,items:[
-  {label:'Place on the left',icon:'display',disabled:!tile,run:()=>run('tile-left',app)},{label:'Place on the right',icon:'display',disabled:!tile,run:()=>run('tile-right',app)},{label:'Side by side with next',icon:'grid',disabled:!tile||wm.visible(layout()).length<2,run:()=>run('tile-pair',app)},
-  {label:win.mode==='max'?'Restore':'Maximize',icon:'maximize',run:()=>run('toggle-max',app)},{label:'Default size',icon:'display',disabled:win.mode==='default',run:()=>setLayout(wm.tile(layout(),app,'default'))},'-',
+  {label:'Place on the left',icon:'display',reason:narrow,run:()=>run('tile-left',app)},{label:'Place on the right',icon:'display',reason:narrow,run:()=>run('tile-right',app)},{label:'Side by side with next',icon:'grid',reason:narrow??(wm.visible(layout()).length<2?'One window':null),run:()=>run('tile-pair',app)},
+  {label:win.mode==='max'?'Restore':'Maximize',icon:'maximize',run:()=>run('toggle-max',app)},{label:'Default size',icon:'display',reason:win.mode==='default'?'In use':null,run:()=>setLayout(wm.tile(layout(),app,'default'))},'-',
   {label:'Minimize',icon:'minimize',run:()=>run('minimize',app)},{label:'Close',icon:'close',run:()=>run('close-window',app)}]});
 }
+// Under the hand, a window moves with `translate`, and a resize is live. Everything after the release belongs to motion.mjs.
 function drag(e,app,dir){
  if(e.button!==0||ctx.phone)return;
  const size=stage(),win=wm.find(layout(),app),from=wm.rectOf(win,size),el=frames.get(app).el,target=e.currentTarget,origin=$('stage').getBoundingClientRect(),x0=e.clientX,y0=e.clientY;
- let rect=null,snap=null,start=from;target.setPointerCapture(e.pointerId);
+ let rect=null,snap=null,start=from,trail=[];target.setPointerCapture(e.pointerId);
+ const lift=()=>{
+  document.body.style.setProperty('--drag-cursor',dir?getComputedStyle(target).cursor:'grabbing');document.body.classList.add('is-dragging');el.classList.add('is-lifted');
+  if(dir||win.mode==='free')return;
+  const w=Math.min(from.w,Math.round(size.w*.6)),hgt=Math.min(from.h,Math.round(size.h*.8)),was=motion.seen(el);start={x:x0-origin.x-w*((x0-origin.x-from.x)/from.w),y:from.y,w,h:hgt};position(el,start);drawBody(app,w);settleFrom(app,was)};
  const move=ev=>{
-  const dx=ev.clientX-x0,dy=ev.clientY-y0;if(!rect&&Math.hypot(dx,dy)<4)return;
-  if(!rect&&!dir&&win.mode!=='free'){const w=Math.min(from.w,Math.round(size.w*.6)),hgt=Math.min(from.h,Math.round(size.h*.8));start={x:x0-origin.x-w*((x0-origin.x-from.x)/from.w),y:from.y,w,h:hgt}}
-  document.body.classList.add('is-dragging');
-  rect=wm.clampRect(dir?wm.resizeRect(start,dir,dx,dy):{...start,x:start.x+dx,y:start.y+dy},size);position(el,rect);drawBody(app,rect.w);
-  snap=dir?null:wm.snapTarget(ev.clientX-origin.x,ev.clientY-origin.y,size);$('snap').hidden=!snap;if(snap)position($('snap'),wm.rectOf({mode:snap},size));
- };
- const end=commit=>{target.removeEventListener('pointermove',move);target.removeEventListener('pointerup',up);target.removeEventListener('pointercancel',cancel);removeEventListener('keydown',key,true);document.body.classList.remove('is-dragging');$('snap').hidden=true;if(!rect)return;
-  if(!commit){position(el,from);drawBody(app,from.w);return}
-  setLayout(snap?wm.tile(wm.place(layout(),app,start),app,snap):wm.place(layout(),app,rect),{focus:false})};
+  const dx=ev.clientX-x0,dy=ev.clientY-y0;if(!rect){if(Math.hypot(dx,dy)<4)return;lift()}
+  trail=[...trail.filter(p=>ev.timeStamp-p.t<80),{t:ev.timeStamp,x:ev.clientX,y:ev.clientY}];
+  rect=wm.clampRect(dir?wm.resizeRect(start,dir,dx,dy):{...start,x:start.x+dx,y:start.y+dy},size);
+  if(dir){position(el,rect);drawBody(app,rect.w);return}
+  el.style.translate=`${rect.x-start.x}px ${rect.y-start.y}px`;showTarget(wm.snapTarget(ev.clientX-origin.x,ev.clientY-origin.y,size))};
+ const showTarget=next=>{if(next===snap)return;const box=$('snap'),was=snap?motion.seen(box):{...motion.seen(el),o:0};snap=next;
+  if(!snap){motion.fade(box,false).then(done=>{if(done){box.hidden=true;motion.rest(box)}});return}
+  box.hidden=false;position(box,wm.rectOf({mode:snap},size));motion.morph(box,was)};
+ const end=commit=>{target.removeEventListener('pointermove',move);target.removeEventListener('pointerup',up);target.removeEventListener('pointercancel',cancel);removeEventListener('keydown',key,true);document.body.classList.remove('is-dragging');el.classList.remove('is-lifted');const goal=snap;showTarget(null);if(!rect)return;
+  if(!commit){const was=motion.seen(el);position(el,from);drawBody(app,from.w);settleFrom(app,was);return}
+  const a=trail[0],b=trail.at(-1),t=Math.max(16,b.t-a.t)/1000;
+  setLayout(goal?wm.tile(wm.place(layout(),app,start),app,goal):wm.place(layout(),app,rect),{focus:false,hand:{x:(b.x-a.x)/t,y:(b.y-a.y)/t}})};
  const up=()=>end(true),cancel=()=>end(false),key=ev=>{if(ev.key==='Escape'){ev.preventDefault();ev.stopPropagation();end(false)}};
  target.addEventListener('pointermove',move);target.addEventListener('pointerup',up);target.addEventListener('pointercancel',cancel);addEventListener('keydown',key,true);
 }
-const position=(el,r)=>Object.assign(el.style,{left:r.x+'px',top:r.y+'px',width:r.w+'px',height:r.h+'px'});
+const position=(el,r)=>Object.assign(el.style,{left:r.x+'px',top:r.y+'px',width:r.w+'px',height:r.h+'px',translate:''});
+// Takes a window from where it was seen to where it now is. Its text keeps its shape, and the controls stay at the edge.
+const settleFrom=(app,was,hand)=>{const{el,bar,content}=frames.get(app);motion.morph(el,was,{hand,parts:[bar,content],end:bar.querySelector('.window-controls')})};
 
 // ---- Drawing ---------------------------------------------------------------------------------
 // Draws the inside of one window. With a width, it only draws when the layout crosses the narrow limit.
 function drawBody(app,width){
  const f=frames.get(app),phone=ctx.phone,narrow=phone||(width??wm.rectOf(wm.find(layout(),app),stage()).w)<NARROW;
  if(width!=null&&f.narrow===narrow)return;
- f.narrow=narrow;const{info,view}=APPS[app],out=view(ctx,{narrow}),win=wm.find(layout(),app),title=out.title??info.title;
+ f.narrow=narrow;if(width==null)motion.carry(f.el,()=>fillBody(app,f,phone,narrow));else fillBody(app,f,phone,narrow);
+}
+function fillBody(app,f,phone,narrow){
+ const{info,view}=APPS[app],out=view(ctx,{narrow}),win=wm.find(layout(),app),title=out.title??info.title;
  f.el.setAttribute('aria-label',title);f.el.classList.toggle('is-narrow',narrow);
  if(phone){const head=out.header??{title:info.title,actions:[]};
   swap(f.bar,head.back&&iconButton({label:head.back.label,icon:'back',key:head.back.key,onClick:head.back.run}),h('h1',null,head.title),...head.actions.map(a=>iconButton({...a,key:'tool:'+a.icon,onClick:()=>run(a.command)})));
@@ -139,51 +159,65 @@ function drawBody(app,width){
   h('div',{class:'window-controls'},iconButton({label:'Minimize',icon:'minimize',key:'min',onClick:()=>run('minimize',app)}),iconButton({label:win?.mode==='max'?'Restore':'Maximize',icon:'maximize',key:'max',onClick:()=>run('toggle-max',app)}),iconButton({label:'Close',icon:'close',key:'close',onClick:()=>run('close-window',app)})));
  swap(f.content,out.side,out.body);
 }
-// Draws views, window positions, dock and tab bar. It animates only what changed since prev.
-function renderShell(prev,draw=true){
- const l=layout(),phone=ctx.phone,size=stage(),top=wm.active(l),shown=new Set(l.view==='windows'?(phone?[top]:wm.visible(l).map(w=>w.app)):[]),speed=prev&&prev.view!=='windows'?'slow':'quick';
+// Draws views, window positions, dock and tab bar. It animates only what changed since prev. `hand` is the speed of a drag that just ended.
+function renderShell(prev,draw=true,hand){
+ const l=layout(),phone=ctx.phone,size=stage(),top=wm.active(l),shown=new Set(l.view==='windows'?(phone?[top]:wm.visible(l).map(w=>w.app)):[]);
  document.body.dataset.view=l.view;
- for(const id of ['home','workspaces','more']){const el=$(id),on=id===l.view;if(on&&(el.hidden||draw))drawView(id);if(on&&el.hidden&&prev){el.hidden=false;appear(el,'quick')}el.hidden=!on}
+ for(const id of ['home','workspaces','more']){const el=$(id),on=id===l.view;if(on&&(el.hidden||el.inert||draw))drawView(id);
+  if(on){if((el.hidden||el.inert)&&prev)motion.appear(el,'quick');el.hidden=el.inert=false}
+  // Under a window that opens, what was there fades out. It does not vanish before the window covers it.
+  else if(!el.hidden&&!el.inert&&prev&&!phone&&l.view==='windows'){el.inert=true;motion.fade(el,false).then(done=>{if(done&&el.inert){el.hidden=true;motion.rest(el)}})}
+  else if(!el.inert||!prev){el.hidden=true;el.inert=false;motion.rest(el)}}
  l.windows.forEach((win,i)=>{
   const isNew=!frames.has(win.app);if(isNew)frames.set(win.app,createFrame(win.app));
-  const f=frames.get(win.app),el=f.el,on=shown.has(win.app),was=!isNew&&!el.hidden&&!el.inert,rect=wm.rectOf(win,size),old=was?el.getBoundingClientRect():null,modeChanged=was&&prev&&wm.find(prev,win.app)?.mode!==win.mode;
-  el.style.zIndex=i+1;el.classList.toggle('is-active',win.app===top);
+  const f=frames.get(win.app),el=f.el,on=shown.has(win.app),was=!isNew&&!el.hidden&&!el.inert,rect=wm.rectOf(win,size),before=prev&&wm.find(prev,win.app),old=was&&before&&before.mode!==win.mode&&!phone?motion.seen(el):null;
+  el.classList.toggle('is-active',win.app===top);
   if(on){
-   if(draw||!was)drawBody(win.app);else drawBody(win.app,rect.w);
+   el.style.zIndex=i+1;if(draw||!was)drawBody(win.app);else drawBody(win.app,rect.w);
    if(!document.body.classList.contains('is-dragging'))position(el,rect);el.hidden=false;el.inert=false;
-   if(!was&&prev)(wm.find(prev,win.app)?.min&&!phone?towards(el,dockItem(win.app),false):appear(el,phone?'quick':speed));
-   else if(modeChanged&&old&&!phone){const o=$('stage').getBoundingClientRect();play(el,[{left:old.x-o.x+'px',top:old.y-o.y+'px',width:old.width+'px',height:old.height+'px'},{left:rect.x+'px',top:rect.y+'px',width:rect.w+'px',height:rect.h+'px'}],'base')}
-  }else if(was)leave(win.app,win.min&&prev&&!phone);
+   if(!was){if(!prev)motion.rest(el);else if(phone)motion.appear(el);else if(before&&!before.min&&prev.view!=='windows')motion.bringBack(el);else motion.launch(el,dockTile(win.app))}
+   else if(old)settleFrom(win.app,old,hand);
+   else if(prev&&!phone&&win.app===top&&wm.active(prev)!==top){const order=wm.visible(prev);motion.raise(el,motion.coverage(rect,order.slice(order.findIndex(w=>w.app===top)+1).filter(w=>shown.has(w.app)).map(w=>wm.rectOf(w,size))))}
+  }else if(was)leave(win.app,!prev?null:win.min?'minimize':'aside');
   else if(isNew){el.hidden=true}
  });
- for(const[app,f]of frames)if(!wm.find(l,app)){if(f.el.hidden||!prev){f.el.remove();frames.delete(app)}else if(!f.el.inert)leave(app,false)}
+ for(const[app,f]of frames)if(!wm.find(l,app)){if(f.el.hidden||!prev){f.el.remove();frames.delete(app)}else if(!f.el.inert)leave(app,'close')}
  for(const b of $('dock').querySelectorAll('[data-app]')){const app=b.dataset.app;if(app==='launcher')continue;const current=app==='home'?l.view==='home':app===top,open=app==='home'||Boolean(wm.find(l,app));
   b.toggleAttribute('data-open',open);current?b.setAttribute('aria-current','true'):b.removeAttribute('aria-current');b.setAttribute('aria-label',itemLabel(app)+(app!=='home'&&open?', open':''))}
  const tab=l.view==='home'?'home':TABS.includes(top)?top:'more';for(const b of $('tab-bar').children)b.dataset.app===tab?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current');
  document.title=`${top?APPS[top].info.title+' · ':''}${ctx.space().title} — SILEXARA OS`;
 }
-function leave(app,toDock){
- const f=frames.get(app);f.el.inert=true;
- (toDock?towards(f.el,dockItem(app),true):vanish(f.el)).then(()=>{if(!f.el.inert)return;f.el.hidden=true;if(!wm.find(layout(),app)){f.el.remove();if(frames.get(app)===f)frames.delete(app)}});
+// Without a reason, as when another workspace opens, the window is gone at once. On its way out it stays above the others.
+function leave(app,why){
+ const f=frames.get(app),el=f.el,gone=()=>{el.hidden=true;motion.rest(el);if(!wm.find(layout(),app)){el.remove();if(frames.get(app)===f)frames.delete(app)}};
+ if(!why){el.inert=true;gone();return}
+ el.inert=true;el.style.zIndex=99;
+ (ctx.phone?motion.vanish(el):why==='aside'?motion.setAside(el):motion.retreat(el,dockTile(app),why==='close')).then(done=>{if(done&&el.inert)gone()});
 }
 function drawView(id){
- if(id==='home')swap($('home'),home.view(ctx));
- else if(id==='workspaces')swap($('workspaces'),workspaces.view(ctx));
- else{const row=(name,label,detail,command)=>h('button',{type:'button',class:'result','data-key':'more:'+name+label,onClick:()=>run(command)},icon(name),h('span',{class:'strong'},label),h('span',{class:'muted'},detail));
+ if(id==='home')motion.carry($('home'),()=>swap($('home'),home.view(ctx)));
+ else if(id==='workspaces')motion.carry($('workspaces'),()=>swap($('workspaces'),workspaces.view(ctx)));
+ else{const row=(name,label,detail,command)=>h('button',{type:'button',class:'result','data-key':'more:'+name+label,onClick:e=>run(command,e.currentTarget)},icon(name),h('span',{class:'strong'},label),h('span',{class:'muted'},detail));
   swap($('more'),h('header',{class:'title-bar'},h('h1',null,'More'),iconButton({label:'Search',icon:'search',key:'more-search',onClick:()=>run('launcher')})),h('div',{class:'rows'},h('div',{class:'row-list'},row('files','Files','Concept','open:files'),row('orla','Orla','Concept','open:orla'),row('workspaces','Workspaces',`${ctx.space().title} is open`,'workspaces'),row('settings','Settings','Theme, comfort, data','open:settings')),divider(),h('p',{class:'caption'},'Commands'),h('div',{class:'row-list'},row('plus','New task','Command','new-task'),row(ctx.effective.theme==='dark'?'sun':'moon','Switch theme','Command','toggle-theme'))));}
 }
 const itemLabel=app=>app==='home'?'Home':app==='launcher'?'Launcher':app==='more'?'More':APPS[app].info.title+(APPS[app].info.concept?', concept':'');
-function renderStatus(){$('save-status').replaceChildren(loadError?badge({label:'Data not readable',icon:'error',tone:'error'}):save.ok?badge({label:'Saved locally',icon:'database'}):badge({label:'Not saved',icon:'error',tone:'error'}))}
+// The save status answers with its icon only. Its words do not change, so a screen reader is not told about every save.
+function showSave(state){
+ const el=$('save-status'),old=el.querySelector('.icon-box'),was=el.dataset.state;clearTimeout(checkTimer);if(state)el.dataset.state=state;else delete el.dataset.state;
+ if(state==='done')checkTimer=setTimeout(showSave,CHECK);if(!old||!save.ok||loadError||(state==='pending'?was!=='done':state===was))return;
+ const next=icon(state==='done'?'check':'database',16);old.replaceWith(next);motion.confirm(next);
+}
+function renderStatus(){clearTimeout(checkTimer);delete $('save-status').dataset.state;$('save-status').replaceChildren(loadError?badge({label:'Data not readable',icon:'error',tone:'error'}):save.ok?badge({label:'Saved locally',icon:'database'}):badge({label:'Not saved',icon:'error',tone:'error'}))}
 function renderBar(){
  $('ws-name').textContent=ctx.space().title;const now=ctx.now(),time=$('clock');time.textContent=clock(now);time.dateTime=clock(now);
  const unread=session.notices.filter(n=>!n.read).length;$('bell').toggleAttribute('data-unread',unread>0);$('bell').setAttribute('aria-label',unread?`Notifications, ${unread} unread`:'Notifications');
 }
-function refresh(){if(ui.setup){document.body.dataset.setup=ui.setup.step;swap($('setup'),setup.view(ctx));document.title='Welcome — SILEXARA OS';return}renderBar();renderShell(null)}
+function refresh(){if(ui.setup){document.body.dataset.setup=ui.setup.step;motion.carry($('setup'),()=>swap($('setup'),setup.view(ctx)));document.title='Welcome — SILEXARA OS';return}renderBar();renderShell(null)}
 function showSetup(on){
  ui.setup=on?{step:0,name:'Personal',error:null}:null;if(!on)delete document.body.dataset.setup;$('setup').hidden=!on;$('home').hidden=on;if(!on)$('setup').replaceChildren();
 }
 // Leaves first use with the given data, and only now writes it.
-function openFirst(next){state=next;save={ok:true};session={layouts:noLayouts(),notices:[]};$('toast').replaceChildren();showSetup(false);persist();saveSession();renderStatus();refresh();appear($('home'),'slow');$('stage').focus({preventScroll:true})}
+function openFirst(next){state=next;save={ok:true};session={layouts:noLayouts(),notices:[]};$('toast').replaceChildren();showSetup(false);persist();saveSession();renderStatus();refresh();motion.appear($('home'),'slow');$('stage').focus({preventScroll:true})}
 
 // ---- Notices ---------------------------------------------------------------------------------
 function notify(n){
@@ -194,10 +228,10 @@ function showToast(item){
  const stays=Boolean(item.undo||ui.setup),card=noticeCard(item,{now:ctx.now(),onDismiss:()=>{dropNotice(item.id);focusCurrent()},onAction:()=>act(item)});
  card.dataset.notice=item.id;card.toggleAttribute('data-stays',stays);
  clearTimeout(toastTimer);for(const old of $('toast').querySelectorAll(stays?'.notification':'.notification:not([data-stays])'))old.remove();
- $('toast').prepend(card);appear(card);if(stays)return;
+ $('toast').prepend(card);motion.appear(card);if(item.tone==='success')motion.confirm(card.querySelector('.icon-box'));if(stays)return;
  const arm=()=>{toastTimer=setTimeout(()=>card.matches(':hover,:focus-within')?arm():hideToast(card),8000)};arm();
 }
-function hideToast(card){if(!card||card.inert)return;card.inert=true;vanish(card).then(()=>card.remove())}
+function hideToast(card){if(!card||card.inert)return;card.inert=true;motion.vanish(card).then(()=>card.remove())}
 const passing=()=>$('toast').querySelector('.notification:not([data-stays]):not([inert])');
 function dropNotice(id){sync();hideToast([...$('toast').children].find(x=>x.dataset.notice===id));session.notices=session.notices.filter(n=>n.id!==id);saveSession();renderBar();return session.notices}
 // An Undo that fails keeps its notice, so nothing is lost.
@@ -250,7 +284,7 @@ function homeDialog(n,homes){
  if(blocked())return;const{kind,item}=n.undo,what=kind==='tasks'?'task':'mission';
  ask({title:`Restore "${short(item.title)}" to which workspace?`,body:'It was deleted in an earlier version, and its workspace was not recorded clearly.',confirm:`Restore ${what}`,cancel:'Keep notice',duration:pace(),
   build:(error,old)=>select({label:'Workspace',key:'undo-home',name:'home',options:homes.map(id=>({value:id,label:spaceOf(id).title})),value:old?.home??homes[0]}),
-  onConfirm(form){const home=form.elements.home.value;setTimeout(()=>putBack(n,home))}});
+  onConfirm(form){const home=form.elements.home.value;queueMicrotask(()=>putBack(n,home))}});
 }
 function putBack(n,home){
  let space;if(!ctx.act(()=>{space=restore(state,{...n.undo,space:home})}))return;
@@ -314,12 +348,20 @@ function deleteNoteDialog(id){
 async function importFile(file){
  const first=Boolean(ui.setup),fail=body=>notify({tone:'error',title:first?'Backup not restored':'Backup not imported',body:`${body} ${first?'Nothing was changed.':'Your current data was not changed.'}`,action:{label:'Choose file',command:'import-backup'}});
  if(!file)return;if(file.size>LIMITS.file)return fail('The file is over 16 MB, more than any SILEXARA backup.');
- let incoming;try{incoming=validate(JSON.parse(await file.text()))}catch(e){return fail(/newer version/.test(e.message)?e.message:first?'This file is not a SILEXARA backup.':e instanceof SyntaxError?'The file is not valid JSON.':e instanceof DOMException?'The file could not be read.':e.message)}
+ let incoming;try{incoming=validate(JSON.parse(await readText(file)))}catch(e){return fail(/newer version/.test(e.message)?e.message:first?'This file is not a SILEXARA backup.':e instanceof SyntaxError?'The file is not valid JSON.':e instanceof DOMException?'The file could not be read.':e.message)}
  const full=()=>fail('There is no room for this backup in this browser.');
  // On first use there is nothing to replace, so there is nothing to confirm.
  if(ui.setup){if(!store(KEYS.state,incoming))return full();openFirst(incoming);notify({tone:'success',title:'Backup restored',body:`${plural(incoming.workspaces.length,'workspace')} from ${short(file.name)}.`});return}
  ask({title:'Replace this workspace data?',body:`The backup has ${incoming.workspaces.length===1?'1 workspace':incoming.workspaces.length+' workspaces'} and replaces every workspace on this device. Export the current data first if you need it.`,confirm:'Replace data',cancel:'Keep current data',danger:true,icon:'upload',duration:pace(),
   onConfirm(){if(!replaceData(incoming,full))return;$('toast').replaceChildren();notify({tone:'success',title:'Backup imported',body:'Every workspace on this device was replaced.'})}});
+}
+// Reads in parts, so that a large file shows how far it is. A file that is read at once shows nothing.
+async function readText(file){
+ const reader=file.stream().getReader(),parts=[];let size=0,card=null;
+ const percent=()=>Math.round(size/file.size*100),bar=h('div',{class:'progress',role:'progressbar','aria-label':'Reading the backup','aria-valuemin':0,'aria-valuemax':100},h('span',{class:'progress-fill'})),draw=()=>{bar.setAttribute('aria-valuenow',percent());bar.firstChild.style.transform=`scaleX(${size/file.size})`};
+ const timer=setTimeout(()=>{draw();card=h('div',{class:'progress-card'},h('p',{class:'strong'},'Reading the backup'),bar);$('toast').prepend(card);motion.appear(card)},WAIT);
+ try{for(;;){const{done,value}=await reader.read();if(done)return await new Blob(parts).text();parts.push(value);size+=value.length;if(card)draw()}}
+ finally{clearTimeout(timer);card?.remove()}
 }
 // Puts other data in place of what is saved, or changes nothing. Unreadable data is copied first, next to any earlier copy.
 function replaceData(next,full){
@@ -343,7 +385,7 @@ function launcherItems(){
  return[{label:'Home',detail:'Today in this workspace',icon:'home',featured:true,run:()=>run('home')},{...app('tasks'),featured:true},{...app('notes'),featured:true},{...app('agents'),featured:true,keywords:'missions'},app('files'),{...app('orla'),keywords:'browser web'},{...app('settings'),keywords:'system preferences'},
   cmd('New task','plus','new-task'),cmd('New note','edit','new-note'),cmd('New workspace','plus','new-workspace',{featured:true}),cmd('Draft a mission','agents','draft-mission'),
   {label:'Notifications',detail:'Show recent',icon:'bell',run:toggleNotices},{label:'All workspaces',detail:'Switch or create',icon:'workspaces',run:()=>run('workspaces')},
-  cmd('Switch theme',ctx.effective.theme==='dark'?'sun':'moon','toggle-theme',{featured:true,keywords:'dark light appearance'}),
+  cmd('Switch theme',ctx.effective.theme==='dark'?'sun':'moon','toggle-theme',{run:row=>run('toggle-theme',row),featured:true,keywords:'dark light appearance'}),
   ...state.workspaces.map((w,i)=>({label:w.title,detail:i===state.selected?'Current workspace':'Workspace',icon:'display',run:()=>run('workspace:'+i)})),
   {label:'Keyboard',detail:'All shortcuts',icon:'keyboard',run:()=>run('settings:keyboard')},{label:'Export backup',detail:'One JSON file',icon:'download',run:()=>run('export-backup')},{label:'Import backup',detail:'Data and privacy',icon:'shield',run:()=>run('settings:data')}];
 }
@@ -353,7 +395,8 @@ const COMMANDS={
  open(app){const was=wm.active(layout());if(app==='settings'&&ctx.phone&&was!=='settings')ui.section=null;if(app==='notes'&&ctx.phone&&was!=='notes')ui.note=null;setLayout(wm.open(layout(),app))},
  settings(section){ui.section=section;const l=wm.open(layout(),'settings');setLayout(l);refresh();frames.get('settings').el.focus({preventScroll:true})},
  workspace(index){const i=Number(index);if(i===state.selected){if(layout().view==='workspaces')run('home');return}if(i>=state.workspaces.length||blocked())return;
-  const from=document.activeElement;resetUi();changeWorkspace(state,i,core);const l=layout();if(['workspaces','more'].includes(l.view))session.layouts[ctx.space().id]=wm.show(l,wm.visible(l).length?'windows':'home');persist();saveSession();refresh();ctx.say(`${ctx.space().title} is the current workspace`);if(!from?.isConnected||from.closest('#stage'))focusCurrent()},
+  const from=document.activeElement;resetUi();
+  motion.travel($('stage'),i>state.selected?1:-1,()=>{changeWorkspace(state,i,core);const l=layout();if(['workspaces','more'].includes(l.view))session.layouts[ctx.space().id]=wm.show(l,wm.visible(l).length?'windows':'home');persist();saveSession();refresh()});ctx.say(`${ctx.space().title} is the current workspace`);if(!from?.isConnected||from.closest('#stage'))focusCurrent()},
  'new-workspace':newWorkspaceDialog,'register-agent':registerDialog,'draft-mission':draftDialog,'review-mission':reviewDialog,'delete-note':deleteNoteDialog,
  'task-menu':taskMenu,'rename-task':renameTaskDialog,'delete-task':removeTask,'discard-mission':removeMission,'workspace-menu':workspaceMenu,'rename-workspace':renameWorkspaceDialog,'delete-workspace':deleteWorkspaceDialog,undo,
  'finish-setup'(){if(ui.setup)openFirst(fresh(ui.setup.name))},
@@ -369,7 +412,7 @@ const COMMANDS={
  'export-original'(){if(!moved)return;download(original.text,'silexara-original-data.json','application/json');original.kept=true;persist()},
  'export-copies'(){download(JSON.stringify(copies(),null,2),'silexara-earlier-copies.json','application/json');notify({tone:'success',title:'Copies exported',body:'silexara-earlier-copies.json was sent to your downloads.'})},
  'start-empty'(){ask({title:'Start empty?',body:'You begin with a new workspace. A copy of the unreadable data stays on this device.',confirm:'Start empty',danger:true,onConfirm(){if(replaceData(fresh(),()=>notify({tone:'error',title:'Could not start empty',body:'This browser did not save the new workspace. The unreadable data is still here.'})))$('toast').replaceChildren()}})},
- 'toggle-theme'(){ctx.prefer({theme:ctx.effective.theme==='dark'?'light':'dark'});ctx.say(`${ctx.effective.theme==='dark'?'Dark':'Light'} theme`)},
+ 'toggle-theme'(from){ctx.prefer({theme:ctx.effective.theme==='dark'?'light':'dark'},from);ctx.say(`${ctx.effective.theme==='dark'?'Dark':'Light'} theme`)},
  notifications:toggleNotices,
  'next-window'(){setLayout(wm.cycle(layout(),1))},'previous-window'(){setLayout(wm.cycle(layout(),-1))},
  'tile-left':app=>onWindow(app,(l,a)=>wm.tile(l,a,'left')),'tile-right':app=>onWindow(app,(l,a)=>wm.tile(l,a,'right')),'tile-pair':app=>onWindow(app,(l,a)=>wm.tilePair(wm.focus(l,a))),
@@ -432,9 +475,16 @@ function sync(){
   const newest=session.notices.find(n=>n.undo);if(newest&&!$('toast').querySelector(`[data-notice="${CSS.escape(newest.id)}"]`))showToast(newest)}
  return Boolean(newState||newSession);
 }
+// The core is checked before anything opens. If that takes long enough to notice, the shape of what opens is there already.
+function showLoading(){
+ const first=peek(read(KEYS.state)??read(KEYS.legacyState),read(KEYS.session));if(!first)return;
+ const app=wm.active(first),box=h('div',{id:'loading',role:'status'},h('p',{class:'sr-only'},'Opening your workspace'));
+ if(app){const el=h('div',{class:'window is-active'},h('div',{class:'title-bar'}),appSkeleton(app));position(el,wm.rectOf(wm.find(first,app),stage()));box.append(el)}else box.append(viewSkeleton(first.view));
+ $('stage').append(box);
+}
 async function boot(){
  applyPrefs();buildChrome();
- core=await loadCore();loadState();
+ const slow=setTimeout(showLoading,WAIT);try{core=await loadCore()}finally{clearTimeout(slow);$('loading')?.remove()}loadState();
  const ids=new Set(state.workspaces.map(w=>w.id));if(!loadError)for(const id of Object.keys(session.layouts))if(!ids.has(id))delete session.layouts[id];
  if(!loadError&&!ui.setup)persist();renderStatus();refresh();tooltips();
  const waiting=session.notices.find(n=>n.undo);if(waiting&&!ui.setup)showToast(waiting);

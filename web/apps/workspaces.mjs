@@ -8,7 +8,7 @@ const pane=()=>h('div',{class:'ws-preview','aria-hidden':'true'},h('span',{class
 // The button covers the card, and the More button sits above it, so neither is inside the other.
 function card(ctx,w,i){
  const current=i===ctx.state.selected,menu=b=>ctx.run('workspace-menu:'+w.id,b);
- return rowActions(h('li',{class:'ws-card'+(current?' is-current':'')},pane(),h('div',{class:'ws-meta'},h('button',{type:'button',class:'ws-open','data-key':'ws:'+w.id,'aria-current':current?'true':null,onClick:()=>ctx.run('workspace:'+i)},h('span',{class:'ws-name'},w.title),current&&badge({label:'Current',icon:'check',tone:'ember'}),h('span',{class:'caption'},summary(w))),moreButton({label:`More for ${w.title}`,key:'more:ws:'+w.id,onMenu:menu}))),
+ return rowActions(h('li',{class:'ws-card'+(current?' is-current':''),'data-flow':'row:ws:'+w.id},pane(),h('div',{class:'ws-meta'},h('button',{type:'button',class:'ws-open','data-key':'ws:'+w.id,'aria-current':current?'true':null,onClick:()=>ctx.run('workspace:'+i)},h('span',{class:'ws-name'},w.title),current&&badge({label:'Current',icon:'check',tone:'ember'}),h('span',{class:'caption'},summary(w))),moreButton({label:`More for ${w.title}`,key:'more:ws:'+w.id,onMenu:menu}))),
   {onMenu:menu,onRename:()=>ctx.run('rename-workspace:'+w.id),onDelete:()=>ctx.run('delete-workspace:'+w.id)});
 }
 export const view=ctx=>[

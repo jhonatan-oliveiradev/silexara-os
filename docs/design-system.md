@@ -32,8 +32,11 @@ Absolute black and white, neutrals, and one accent, Ember. Ember marks the main 
 
 ## Material and motion
 - Glass only where something floats: menu bar, dock, launcher, menus, notifications. **Reduce transparency**, or the system preference, makes it solid.
-- 100 ms press, 160 ms quick, 240 ms base, 360 ms slow. The slow step is used when leaving Home. Input is never locked while something moves.
-- **Reduce motion**, or the system preference, turns every movement into a fade of 120 ms or less.
+- One light from above: a fine bright edge on top, a layered shadow below, and a deeper one (`--shadow-lifted`) only while a window is in the hand.
+- All movement goes through `web/motion.mjs`. Do not write `animate()`, a keyframe or a duration in an app. Hover, press and selection are CSS transitions with the same tokens. The system, its tokens and its measurements are in [motion-0.3.md](motion-0.3.md).
+- 100 ms press, 160 ms quick, 240 ms base, 360 ms slow, 480 ms theme. Input is never locked while something moves, and what is interrupted goes on from where it is, at the speed it has.
+- **Reduce motion**, or the system preference, turns every movement into a fade of 120 ms or less, and the theme changes at once.
+- Loading shapes appear only after 160 ms of real waiting, and a progress bar only shows bytes that were read.
 
 ## Components
 `web/components.mjs` has the building blocks (button, icon button, field, select, checkbox, switch, segmented control, badge, sidebar, page header, notice, state panel, widget, task row, setting row). `web/dialogs.mjs` has the dialog, launcher, menu, bottom sheet and notifications. Use these before writing markup in an app, and add a variant before a second component.
