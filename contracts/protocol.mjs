@@ -18,6 +18,13 @@ const capabilities=v=>{if(!Array.isArray(v)||v.length<1||v.length>CAPABILITIES.l
 const empty=p=>record(p,[]);
 const NOTE_BODY_MUTATIONS=new Set(['note.replace','note.create','note.update']);
 function mutation(m){if(!m||typeof m!=='object')invalid();switch(m.kind){
+ case'workspace.create':case'workspace.rename':record(m,['kind','title']);string(m.title,120);break;
+ case'workspace.select':case'workspace.delete':record(m,['kind']);break;
+ case'adapter.register':record(m,['kind','name','adapterKind']);string(m.name,120);string(m.adapterKind,120);break;
+ case'adapter.remove':record(m,['kind','adapterId']);id(m.adapterId);break;
+ case'mission.discard':record(m,['kind','missionId']);id(m.missionId);break;
+ case'mission.restore':record(m,['kind','undoId']);id(m.undoId);break;
+ case'mission.transition':record(m,['kind','missionId','action']);id(m.missionId);one(m.action,['review-local','queue-local']);break;
  case'task.create':record(m,['kind','title']);string(m.title,120);break;
  case'task.transition':record(m,['kind','taskId','action']);id(m.taskId);one(m.action,['advance','reset']);break;
  case'task.rename':record(m,['kind','taskId','title']);id(m.taskId);string(m.title,120);break;

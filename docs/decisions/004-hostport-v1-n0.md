@@ -4,7 +4,7 @@ Status: implemented as an isolated contract proposal; awaiting shell integration
 
 ## Boundary
 
-The renderer sends data across a narrow `HostPortV1` boundary. The core Blood 0.0.30 WASM continues to decide task transitions. The browser preview stays independently usable and unchanged. N0 is an in-memory adapter for contract tests, **not** a native runtime, durable state store, authenticated broker, browser integration, security sandbox or executable agent system. Nothing in N0 starts programs, reads files, contacts services or creates native approvals.
+The renderer sends data across a narrow `HostPortV1` boundary. The core Blood 0.0.30 WASM continues to decide task transitions, workspace bounds and local mission transitions. The browser preview stays independently usable and unchanged. N0 is an in-memory adapter for contract tests, **not** a native runtime, durable state store, authenticated broker, browser integration, security sandbox or executable agent system. Nothing in N0 starts programs, reads files, contacts services or creates native approvals.
 
 - `contracts/protocol.mjs`: exact request schema, stable error enumeration, capability IDs; request maximum 65,536 UTF-8 bytes except note body mutations (655,360 bytes, allowing 100,000 UTF-16 units even when JSON-escaped); JSON depth <=32; duplicate keys, reserved IDs, unknown fields, malformed text, unknown methods and unsupported protocol versions rejected. Current version 1.0 only; no fallback.
 - `contracts/host-port-v1.d.ts`: serializable request and response types, with method names retained in the envelope. The transport returns structured results, not arbitrary code. Function names in the envelope equal the proposed host methods; a future typed UI facade may wrap `send`.
@@ -26,7 +26,7 @@ The renderer sends data across a narrow `HostPortV1` boundary. The core Blood 0.
 | info | empty | Explicit fake mode, supported method list, nativeExecution=false |
 | workspaceList | empty | Local workspace summaries |
 | stateRead | empty | Detached versioned local fixture state (trusted local owner only; not an agent-facing capability) |
-| stateCommit | workspaceId, expectedRevision, change | Task creation/advance/reset/rename/delete/restore or scratchpad and Markdown note create/update/delete; optimistic global revision; Blood checks the transition |
+| stateCommit | workspaceId, expectedRevision, change | Local workspace lifecycle, task and note edits, disconnected adapter metadata and inert mission lifecycle; optimistic global revision; Blood checks bounds and transitions |
 | draftMission | workspaceId, expectedRevision, title, adapterId, capabilities | Read-only note/task request recorded as draft, no granted authority |
 | pickResource | intent: read/write | UNSUPPORTED |
 | launchApp | appId | UNSUPPORTED |
@@ -39,9 +39,13 @@ Error envelope: `{ok:false,requestId:string|null,error:{code,message}}`. Error c
 ## Shell compatibility (2027-01-02)
 
 - New note writes use up to 100,000 UTF-16 code units, matching the shell, with well-formed Unicode required on the wire. The absolute JSON limit is 640 KiB; only note-body mutations may exceed 64 KiB. This is a bounded draft contract, not the future native IPC transport limit.
-- Note IDs and timestamps are host-generated. Markdown note reading uses the existing state snapshot; titles derive from the content as in the shell. Task deletion returns an opaque host-generated undo ID; the fake retains at most 20 in-memory tombstones. Restore must use the original workspace and current revision and consumes the token only after a successful state commit. No renderer-supplied task payload is accepted. The fake does not persist undo across sessions.
-- Workspace creation/rename/deletion/selection, agent registration/removal, mission discard/undo, portable export and durable transaction history are separate upcoming contracts. This tranche is not feature-parity with the shell. The browser shell remains on its own data model.
+- Note IDs and timestamps are host-generated. Markdown note reading uses the existing state snapshot; titles derive from the content as in the shell. Task deletion and mission discard return an opaque host-generated undo ID; the fake retains at most 20 in-memory typed tombstones. Restore must use the original workspace and current revision and consumes the token only after a successful state commit. No renderer-supplied task payload is accepted. The fake does not persist undo across sessions.
+- Workspace create/rename/select/delete maintain a valid selected workspace and forbid deleting the last one. Deletion removes that workspace’s in-memory undo tokens. Adapter registration/removal is disconnected metadata only (no process, provider credentials or grants). Local mission review/queue follows Blood mission_next; it is explicitly not an approval or dispatch. Mission discard uses the shared bounded, typed undo history and restoration always returns to draft. Portable export and durable transaction history remain separate upcoming contracts. The browser shell remains on its own data model.
 - Shell backup edit limits (4 MB) and native store limits are independent: this fake caps its own serialized state at 16 MiB; future native storage and native backup formats need their own atomicity, size and migration tests.
+
+## Ecosystem evidence and promotion gates
+
+The MIT-licensed [Switchblade architecture](https://github.com/anomalyco/switchblade/blob/dev/docs/ARCHITECTURE.md) uses replaceable OS services with live/demo/test variants. This supports our contract-first direction; no source was imported. The N1 lab will compare a native Blood UI panel with a Rust/Tauri host reusing the approved preview, without committing to a rewrite.
 
 ## Promotion gates and limits
 
