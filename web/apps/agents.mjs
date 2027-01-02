@@ -14,8 +14,8 @@ export function view(ctx){
  if(ctx.loadError)return{body:h('div',{class:'main'},pageHeader('Missions','Not available'),recovery(ctx,'Missions could not be loaded'))};
  const draft=agents.length>0&&button({label:'Draft a mission',icon:'plus',kind:'primary',key:'draft-mission',onClick:()=>ctx.run('draft-mission')});
  const register=button({label:'Register agent',icon:'plus',key:'register-agent',onClick:()=>ctx.run('register-agent')});
- const list=!agents.length&&!missions.length?statePanel({icon:'agents',title:'Register an agent first',body:'A mission needs an agent to address. Registering one does not connect it.',actions:[button({label:'Register agent',kind:'primary',key:'register-agent-empty',onClick:()=>ctx.run('register-agent')})]}):
-  missions.length?h('ul',{class:'mission-list','aria-label':'Missions'},missions.map(m=>missionRow(ctx,m,{discard:true}))):statePanel({icon:'agents',title:'No missions yet',body:'Draft one, review its access, then queue it locally.'});
+ const list=!agents.length&&!missions.length?statePanel({icon:'plus',title:'Register an agent first',body:'A mission needs an agent to address. Registering one does not connect it.',actions:[button({label:'Register agent',key:'register-agent-empty',onClick:()=>ctx.run('register-agent')})]}):
+  missions.length?h('ul',{class:'mission-list','aria-label':'Missions'},missions.map(m=>missionRow(ctx,m,{discard:true}))):statePanel({icon:'plus',title:'No missions yet',body:'Draft one, review its access, then queue it locally.'});
  return{header:{title:'Agents',actions:[agents.length?{label:'Draft a mission',icon:'plus',command:'draft-mission'}:{label:'Register agent',icon:'plus',command:'register-agent'}]},
   body:h('div',{class:'main','data-scroll':'main'},ctx.phone?h('h2',{class:'sr-only'},'Missions'):pageHeader('Missions',missions.length?'Draft, review, queue.':'Nothing drafted yet',...(draft?[draft]:[])),
    notice(ctx.phone?'Missions are prepared here. Nothing runs in this preview.':'Missions are prepared here. No agent is connected and nothing runs in this preview.'),list,

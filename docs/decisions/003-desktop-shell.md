@@ -19,6 +19,8 @@ Design System v0.4 replaces the single page of 0.2 with a desktop: menu bar, doc
 12. **Inherited names are never IDs.** `constructor`, `__proto__`, `prototype` and every other name that a JavaScript object inherits were valid IDs, so a layout lookup could find a function and the shell did not open. Such an ID now gets the prefix `id-`, and a number when that name is taken, as in `id-constructor-2`. State, layouts and Undo are opened with one map of IDs, and are then saved together or not at all, so a deleted task always returns to its own workspace. Nothing is rejected, so data that was already saved opens complete. Layouts also live in an object that inherits nothing.
 13. **One size rule, in UTF-8 bytes of the exported file.** An edit cannot take the data past 4,000,000 bytes; the complete result is measured, with the time of a note and the widest workspace position, and is kept whole or refused whole, with the reason. Deletion always works. Older data that is already larger can change as long as it does not grow. Import accepts 16,000,000 bytes, more than a browser with the usual store of 5 Mi UTF-16 units can hold at 3 bytes each, so older and larger backups come back too.
 14. **Replacing data is all or nothing.** An import, a first restore or an empty start is written first and opened after. Without room, nothing changes. Unreadable data is copied before that under `silexara:state:recovery`, and `:2`, `:3` and so on when an earlier copy is there. If the copy does not fit, the data has to be saved to a file first. Data from a newer version is named as such and left alone.
+15. **A repair keeps the original and asks when in doubt.** Before replaced IDs are saved, the stored text of state and session is copied to `silexara:original`, or saved to a file when there is no room. An Undo lists the workspaces it can belong to. One goes back at once, more than one asks.
+16. **Tabs share data, not the place.** A tab reads what is stored before it changes or saves anything, and applies its unsaved text on top. The open workspace and its windows belong to the tab.
 
 ## Where the code differs from Figma, on purpose
 | Figma | Code | Reason |
@@ -42,7 +44,7 @@ Design System v0.4 replaces the single page of 0.2 with a desktop: menu bar, doc
 - Browsers give a page about 5 Mi characters of storage, for data, recovery copies and Undo together. When it is full, the menu bar says "Not saved" and offers a backup.
 - Missions cannot be renamed, and registered agents cannot be renamed or removed. The design has no screen for them.
 - A deleted task or mission stays in this browser until its notice is dismissed or pushed out by 20 newer ones.
-- Two tabs follow each other, but the last save wins if both are edited at the same moment.
-- Not tested with a screen reader, nor in Firefox or Safari.
+- Two tabs keep each other's changes, but if both change the same text at the same moment, the last save wins.
+- Tested in Chromium, Firefox and WebKit, see [Homologation](../homologation-0.3.md). Not tested in Safari itself, with a screen reader or on a real phone.
 - The interface is in English, as in 0.2 and in the design.
 - The wordmark is not used, because it is not approved. Only the approved Strike symbol is.

@@ -68,3 +68,12 @@ test('the selected workspace and the access of a mission count too',()=>{
  const full=fill(ten(),LIMIT-grow+1),before=copy(full);assert.throws(()=>st.newWorkspace(full,'W'),/4 MB/);assert.deepEqual(full,before);
  const m=st.fresh();st.createMission(m,'m','p',15,1,c);fill(m,LIMIT);const was=copy(m);assert.throws(()=>st.setMissionScope(m,m.workspaces[0].missions[0].id,15,c),/4 MB/);assert.deepEqual(m,was);st.setMissionScope(m,m.workspaces[0].missions[0].id,8,c);assert.equal(size(m),LIMIT)});
 test('no edit ends above the limit, from any distance to it',()=>{const now=1767355200000;for(let left=0;left<=40;left++){const s=st.fresh();st.createTask(s,'a');s.workspaces[0].notes=[{id:'n',body:'a',updated:1}];fill(s,LIMIT-left);const before=copy(s);for(const f of[()=>st.updateNote(s,'n','é"\n',now),()=>st.renameTask(s,s.workspaces[0].tasks[0].id,'字字'),()=>st.renameWorkspace(s,s.workspaces[0].id,'Personal 2')]){const b=copy(s);try{f()}catch{assert.deepEqual(s,b)}assert.ok(size(s)<=LIMIT,String(left))}}});
+test('an old Undo that fits two workspaces lists both, and the task after it settles the question',()=>{
+ const w=(id,tasks=[])=>({id,title:id,note:'',notes:[],missions:[],tasks}),open=(undo,...workspaces)=>readSaved(JSON.stringify({version:2,selected:0,workspaces,agents:[]}),JSON.stringify({layouts:{},notices:[{id:'n',tone:'info',title:'t',body:'b',at:1,undo:{kind:'tasks',index:0,item:{id:'x',title:'X',status:0},next:null,...undo}}]})).session.notices[0].undo;
+ const reserved=w('id-constructor-',[{id:'after',title:'After',status:0}]),plain=w('id-constructor');
+ assert.deepEqual(open({space:'id-constructor'},reserved,plain).homes,['id-constructor-','id-constructor']);
+ assert.deepEqual([open({space:'id-constructor',next:'after'},reserved,plain)].map(u=>[u.space,u.homes]),[['id-constructor-',['id-constructor-']]]);
+ assert.deepEqual(open({space:'id-constructor',homes:['id-constructor']},reserved,plain).homes,['id-constructor'],'a new Undo knows its own');
+ assert.deepEqual(open({space:'id-constructor'},plain,w('other')).homes,['id-constructor']);
+ assert.deepEqual(open({space:'id-other'},w('id-other'),w('id-other-')).homes,['id-other'],'only reserved names were ever replaced');
+});
