@@ -21,7 +21,8 @@ export function view(ctx,{narrow}){
   return{header:{title:'Notes',actions:[{label:'New note',icon:'edit',command:'new-note'}]},side,body:narrow?phoneList:h('div',{class:'main'},empty)};
  }
  const saved=h('p',{class:'caption doc-status'},ctx.save.ok?(picked.scratchpad?'Saved on this device':`Saved on this device ${savedAt(picked.updated,now)}`):'Newer changes are not saved.');
- const write=e=>{const body=e.target.value;ctx.write(()=>{if(picked.scratchpad)saveNote(ctx.state,body);else updateNote(ctx.state,picked.id,body,ctx.now().getTime())});
+ const write=e=>{const body=e.target.value;const kept=picked.scratchpad?space.note:space.notes.find(n=>n.id===picked.id)?.body??'';
+  if(!ctx.write(e.target,kept,()=>{if(picked.scratchpad)saveNote(ctx.state,body);else updateNote(ctx.state,picked.id,body,ctx.now().getTime())}))return;
   // Typing keeps the field in place. Only the labels around it change.
   const row=e.target.closest('.window')?.querySelector(`[data-key="note:${picked.id}"]`),fresh={...picked,body,updated:ctx.now().getTime()};
   if(row){row.children[0].textContent=nameOf(fresh);row.children[1].textContent=picked.scratchpad?noteTitle(body):noteExcerpt(body);row.children[2].textContent=timeOf(fresh,ctx.now())}

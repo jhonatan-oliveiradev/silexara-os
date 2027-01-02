@@ -10,7 +10,12 @@ async function run(name,checks){
    const p=await context.newPage();p.on('pageerror',e=>errors.push(e.message));p.on('console',m=>m.type()==='error'&&errors.push(m.text()));
    const seed={...(state?{'silexara:state:v2':JSON.stringify(state)}:{}),...storage};
    await p.goto(url);await p.waitForSelector('html[data-ready=true]');
-   await p.evaluate(s=>{localStorage.clear();for(const[k,v]of Object.entries(s))localStorage.setItem(k,v)},seed);await p.reload();await p.waitForSelector('html[data-ready=true]');return p};
+   // Under load, Chromium can reload a file:// page before it has kept what was just stored. Then the data is stored again.
+   for(let n=0;n<5;n++){
+    await p.evaluate(s=>{localStorage.clear();for(const[k,v]of Object.entries(s))localStorage.setItem(k,v)},seed);await p.reload();await p.waitForSelector('html[data-ready=true]');
+    if(await p.evaluate(keys=>keys.every(k=>localStorage.getItem(k)!=null),Object.keys(seed)))return p;
+   }
+   throw new Error('The test data was not stored.')};
   try{await check(open,errors);if(errors.length)throw new Error('Page errors: '+errors.join(' | '));console.log('ok   '+title)}
   catch(e){failed++;console.log('FAIL '+title+'\n     '+String(e.stack).split('\n').slice(0,14).join('\n     '))}
   finally{await context?.close()}

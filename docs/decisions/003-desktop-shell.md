@@ -16,6 +16,9 @@ Design System v0.4 replaces the single page of 0.2 with a desktop: menu bar, doc
 9. **A workspace always asks, offers a backup, and has no Undo.** The next one opens if it was the current one. The only workspace cannot be deleted, and the menu says why.
 10. **First use appears only when this browser has no data**, from 0.2 or 0.3. No workspace is written before its last step. Theme and comfort apply at once, as the screen says. Restoring a backup there needs no confirmation, because nothing is replaced.
 11. **There is no lock screen.** Figma has it as a concept. Without a password and encryption it would only look safe.
+12. **Inherited names are never IDs.** `constructor`, `__proto__`, `prototype` and every other name that a JavaScript object inherits were valid IDs, so a layout lookup could find a function and the shell did not open. `validate` now gives such an ID the prefix `id-`, always the same way, and its layout and Undo follow it. Nothing is rejected, so data that was already saved opens complete. Layouts also live in an object that inherits nothing.
+13. **One size rule, in UTF-8 bytes of the exported file.** An edit cannot take the data past 4,000,000 bytes; it is refused whole and the reason is shown. Shorter text and deletion always work, also for older data that is already larger. Import accepts 16,000,000 bytes, more than a browser with the usual store of 5 Mi UTF-16 units can hold at 3 bytes each, so older and larger backups come back too.
+14. **Replacing data is all or nothing.** An import, a first restore or an empty start is written first and opened after. Without room, nothing changes. Unreadable data is copied before that under `silexara:state:recovery`, and `:2`, `:3` and so on when an earlier copy is there. If the copy does not fit, the data has to be saved to a file first. Data from a newer version is named as such and left alone.
 
 ## Where the code differs from Figma, on purpose
 | Figma | Code | Reason |
@@ -33,8 +36,10 @@ Design System v0.4 replaces the single page of 0.2 with a desktop: menu bar, doc
 | Task titles in two lines at most | No limit | Same reason as above |
 | One workspace notice | Also says where a task went back, if its workspace is not open | Otherwise Undo would look like nothing |
 | Keyboard page with seven shortcuts | All shortcuts, and a switch for single keys | WCAG 2.1.4 |
+| Import row says "Up to 4 MB", error says "over 4 MB" | No size in the row, "over 16 MB" in the error | Decision 13: larger backups from before have to come back |
 
 ## Known limits
+- Browsers give a page about 5 Mi characters of storage, for data, recovery copies and Undo together. When it is full, the menu bar says "Not saved" and offers a backup.
 - Missions cannot be renamed, and registered agents cannot be renamed or removed. The design has no screen for them.
 - A deleted task or mission stays in this browser until its notice is dismissed or pushed out by 20 newer ones.
 - Two tabs follow each other, but the last save wins if both are edited at the same moment.

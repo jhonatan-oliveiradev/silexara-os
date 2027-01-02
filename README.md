@@ -20,7 +20,7 @@ SILEXARA brings workspaces, tasks, Markdown notes and agent mission drafts toget
 <p align="center"><img alt="Silexara 0.3 preview, Home in light" src="docs/assets/preview-0.3-light.webp" width="100%"></p>
 <p align="center"><img alt="Silexara 0.3 preview, two windows in dark" src="docs/assets/preview-0.3-dark.webp" width="100%"></p>
 
-*Actual Chromium captures with sample data. The cover above is original concept artwork from 0.2. [Side by side with the design](docs/comparison-0.3.md).*
+*Actual Chromium captures with sample data. The cover above is original concept artwork from 0.2. [Side by side with the design](docs/comparison-0.3.md). [Review fixes](docs/review-fixes-0.3.md).*
 
 ## Try it
 
@@ -47,6 +47,7 @@ Download [the offline preview](SILEXARA-OS-0.3.html) (use GitHub Raw / download)
 | Launcher | Apps, commands and workspaces by keyboard |
 | Agents | Register optional provider locally; scope and review mission then queue without execution, or discard it and undo |
 | Settings | Light and dark, reduced transparency and motion, shortcuts, verified JSON import/export, no external communication |
+| Limits | Up to 4 MB of data, measured as the exported file. Every backup can be imported back while the browser has room |
 | Files, Orla | Concepts only, labelled as such |
 
 ## Architecture

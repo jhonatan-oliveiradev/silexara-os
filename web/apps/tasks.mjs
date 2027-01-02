@@ -11,8 +11,8 @@ export function view(ctx,{narrow}){
  const total={all:n.total,todo:n.todo,doing:n.doing,done:n.done},rows=space.tasks.filter(filter.test);
  const add=e=>{e.preventDefault();const title=e.currentTarget.elements.title.value;
   if(!title.trim()){ctx.ui.taskError='Enter a task title.';ctx.refresh();ctx.focus('task-title');return}
-  ctx.ui.taskError=null;ctx.ui.draftTask='';if(ctx.ui.filter==='doing'||ctx.ui.filter==='done')ctx.ui.filter='all';
-  ctx.act(()=>{createTask(ctx.state,title);ctx.say('Task added')});ctx.focus('task-title')};
+  ctx.ui.taskError=null;ctx.ui.draftTask='';const filter=ctx.ui.filter;if(ctx.ui.filter==='doing'||ctx.ui.filter==='done')ctx.ui.filter='all';
+  if(!ctx.act(()=>{createTask(ctx.state,title);ctx.say('Task added')}))ctx.set({draftTask:title,filter});ctx.focus('task-title')};
  const form=h('form',{class:'inline-form',novalidate:true,onSubmit:add},
   field({label:'Task title',hideLabel:true,key:'task-title',name:'title',maxlength:120,placeholder:'What do you want to accomplish?',value:ctx.ui.draftTask,error:ctx.ui.taskError,onInput:e=>{ctx.ui.draftTask=e.target.value}}),
   button({label:'Add task',kind:'primary',type:'submit',key:'task-add'}));

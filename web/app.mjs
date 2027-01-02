@@ -1,6 +1,6 @@
-import {fresh,validate,newWorkspace,changeWorkspace,createMission,reviewMission,registerAgent,setMissionScope,createNote,deleteNote,noteTitle,renameTask,deleteTask,renameWorkspace,deleteWorkspace,discardMission,restore} from './state.mjs';
+import {fresh,validate,newWorkspace,changeWorkspace,createMission,reviewMission,registerAgent,setMissionScope,createNote,deleteNote,noteTitle,LIMITS,backup,renameTask,deleteTask,renameWorkspace,deleteWorkspace,discardMission,restore} from './state.mjs';
 import * as wm from './windows.mjs';
-import {KEYS,addNotice,readPrefs,readSession,resolvePrefs} from './session.mjs';
+import {KEYS,addNotice,noLayouts,readPrefs,readSession,resolvePrefs} from './session.mjs';
 import {commandFor} from './shortcuts.mjs';
 import {symbol} from './icons.mjs';
 import {h,icon,swap,focusKey,arrowKeys} from './dom.mjs';
@@ -21,10 +21,10 @@ import {files,orla} from './apps/concepts.mjs';
 const $=id=>document.getElementById(id),root=document.documentElement;
 const APPS={tasks,notes,files,agents,orla,settings};
 const DOCK=['launcher','|','home','tasks','notes','files','agents','orla','|','settings'],TABS=['home','tasks','notes','agents','more'];
-const NARROW=704,BACKUP_LIMIT=4_000_000;
+const NARROW=704;
 const media=Object.fromEntries(Object.entries({dark:'(prefers-color-scheme: dark)',opaque:'(prefers-reduced-transparency: reduce)',reduced:'(prefers-reduced-motion: reduce)',phone:'(max-width: 767px)'}).map(([k,q])=>[k,matchMedia(q)]));
 const read=key=>{try{return localStorage.getItem(key)}catch{return null}};
-let core,state=fresh(),session={layouts:{},notices:[]},prefs=readPrefs(read(KEYS.prefs),read(KEYS.legacyTheme)),loadError=null,save={ok:true},saveTimer=0,toastTimer=0;
+let core,state=fresh(),session={layouts:noLayouts(),notices:[]},prefs=readPrefs(read(KEYS.prefs),read(KEYS.legacyTheme)),loadError=null,save={ok:true},saveTimer=0,toastTimer=0,refused=false;
 const frames=new Map();
 const ui={filter:'all',draftTask:'',taskError:null,note:null,editing:null,section:null,setup:null};
 
@@ -37,8 +37,8 @@ const ctx={
  focus:key=>focusKey($('stage'),key),
  // Structural changes: save at once and draw again.
  act(change){if(blocked())return false;try{change()}catch(e){notify({tone:'error',title:'That did not work',body:e.message});return false}persist();refresh();return true},
- // Typing: save shortly after, and leave the field alone.
- write(change){if(blocked())return;try{change()}catch(e){notify({tone:'error',title:'That did not work',body:e.message});return}clearTimeout(saveTimer);saveTimer=setTimeout(persist,250)},
+ // Typing: save shortly after, and leave the field alone. When the text is refused, the field goes back to what was kept, and the reason is said once.
+ write(field,kept,change){if(blocked())return false;try{change()}catch(e){const at=Math.min(field.selectionStart,kept.length);field.value=kept;field.setSelectionRange(at,at);if(!refused)notify({tone:'error',title:'That text was not added',body:e.message});refused=true;return false}refused=false;clearTimeout(saveTimer);saveTimer=setTimeout(persist,250);return true},
  prefer(change){prefs={...prefs,...change};store(KEYS.prefs,prefs);applyPrefs();refresh()},
 };
 const systemPrefs=()=>({dark:media.dark.matches,opaque:media.opaque.matches,reduced:media.reduced.matches});
@@ -49,7 +49,7 @@ function persist(){
  clearTimeout(saveTimer);saveTimer=0;if(loadError)return;
  const ok=store(KEYS.state,state);if(ok===save.ok)return;
  save={ok};renderStatus();refresh();
- if(!ok)notify({tone:'error',title:'Changes are not saved',body:'Storage on this device is unavailable. Export a backup to keep your work.',action:{label:'Export backup',command:'export-backup'}});
+ if(!ok)notify({tone:'error',title:'Changes are not saved',body:'This browser has no room left, or its storage is off. Export a backup to keep your work.',action:{label:'Export backup',command:'export-backup'}});
 }
 const saveSession=()=>ui.setup||store(KEYS.session,session);
 function download(text,name,type){const url=URL.createObjectURL(new Blob([text],{type})),a=h('a',{href:url,download:name});a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
@@ -163,7 +163,7 @@ function showSetup(on){
  ui.setup=on?{step:0,name:'Personal',error:null}:null;if(!on)delete document.body.dataset.setup;$('setup').hidden=!on;$('home').hidden=on;if(!on)$('setup').replaceChildren();
 }
 // Leaves first use with the given data, and only now writes it.
-function openFirst(next){state=next;session={layouts:{},notices:[]};$('toast').replaceChildren();showSetup(false);persist();saveSession();renderStatus();refresh();appear($('home'),'slow');$('stage').focus({preventScroll:true})}
+function openFirst(next){state=next;save={ok:true};session={layouts:noLayouts(),notices:[]};$('toast').replaceChildren();showSetup(false);persist();saveSession();renderStatus();refresh();appear($('home'),'slow');$('stage').focus({preventScroll:true})}
 
 // ---- Notices ---------------------------------------------------------------------------------
 function notify(n){
@@ -190,20 +190,22 @@ function toggleNotices(){
 }
 
 // ---- Dialogs ---------------------------------------------------------------------------------
+// Like ctx.act, for a dialog: it returns the reason instead of a notice, so the dialog stays open with what was typed.
+function refusal(change){try{change()}catch(e){return e.message}persist();refresh();return null}
 const pace=()=>layout().view==='windows'?'quick':'slow';
 function newWorkspaceDialog(){
  if(blocked())return;
  ask({title:'New workspace',body:'It starts empty and stays on this device.',confirm:'Create workspace',duration:pace(),
   build:(error,old)=>field({label:'Name',key:'ws-name',name:'title',maxlength:120,required:true,value:old?.title,error:error?.message,helper:'Up to 120 characters.'}),
   onConfirm(form){const title=form.elements.title.value;if(!title.trim())return{key:'ws-name',message:'Enter a name to create the workspace.'};
-   const stay=layout().view==='workspaces';resetUi();if(ctx.act(()=>{newWorkspace(state,title);session.layouts[ctx.space().id]={view:stay?'workspaces':'home',windows:[]};saveSession()}))ctx.say(`${title.trim()} is the current workspace`)}});
+   const stay=layout().view==='workspaces',no=refusal(()=>{newWorkspace(state,title);resetUi();session.layouts[ctx.space().id]={view:stay?'workspaces':'home',windows:[]};saveSession()});if(no)return{key:'ws-name',message:no};ctx.say(`${title.trim()} is the current workspace`)}});
 }
 // Tasks and workspaces share this dialog. Focus goes back to the control that opened it, or to the same one in the new drawing.
 function renameDialog({title,body,label,value,confirm,empty,save}){
  const key=document.activeElement?.dataset.key;
  ask({title,body,confirm,duration:pace(),returnTo:()=>ctx.focus(key)||focusCurrent(),
   build:(error,old)=>field({label,key:'rename',name:'title',maxlength:120,required:true,value:old?.title??value,error:error?.message,helper:'Up to 120 characters.'}),
-  onConfirm(form){const next=form.elements.title.value;if(!next.trim())return{key:'rename',message:empty};if(ctx.act(()=>save(next)))ctx.say(`Renamed to ${next.trim()}`)}});
+  onConfirm(form){const next=form.elements.title.value;if(!next.trim())return{key:'rename',message:empty};const no=refusal(()=>save(next));if(no)return{key:'rename',message:no};ctx.say(`Renamed to ${next.trim()}`)}});
 }
 const taskOf=id=>ctx.space().tasks.find(t=>t.id===id),spaceOf=id=>state.workspaces.find(w=>w.id===id);
 function renameTaskDialog(id){const t=taskOf(id);if(t&&!blocked())renameDialog({title:'Rename task',body:'Only the title changes. Its step stays the same.',label:'Title',value:t.title,confirm:'Save title',empty:'Enter a title to save the task.',save:v=>renameTask(state,id,v)})}
@@ -253,7 +255,7 @@ function registerDialog(){
   build:(error,old)=>[field({label:'Name',key:'agent-name',name:'title',maxlength:120,required:true,placeholder:'Local model',value:old?.title,error:error?.key==='agent-name'?error.message:null}),select({label:'Type',key:'agent-kind',name:'kind',options:agents.KINDS,value:old?.kind??'Local model'}),
    h('fieldset',{class:'field fieldset'},h('legend',null,'May ask to read'),SCOPES.map(s=>checkbox({label:s.label,key:'grant-'+s.bit,name:'grant'+s.bit,checked:!old||Boolean(old['grant'+s.bit])})),error?.key==='grant-1'&&h('div',{class:'helper is-error'},icon('error',16),error.message))],
   onConfirm(form){const f=form.elements,grant=SCOPES.reduce((sum,s)=>sum|(f['grant'+s.bit].checked?s.bit:0),0);if(!f.title.value.trim())return{key:'agent-name',message:'Enter a name to register the agent.'};if(!grant)return{key:'grant-1',message:'Choose at least one source.'};
-   ctx.act(()=>{registerAgent(state,f.title.value,f.kind.value,grant);ctx.say('Agent registered. It is not connected.')})}});
+   const no=refusal(()=>registerAgent(state,f.title.value,f.kind.value,grant));if(no)return{key:'agent-name',message:no};ctx.say('Agent registered. It is not connected.')}});
 }
 function draftDialog(){
  if(blocked())return;if(!state.agents.length){registerDialog();return}
@@ -261,7 +263,7 @@ function draftDialog(){
   build:(error,old)=>[field({label:'Request',key:'mission-title',name:'title',maxlength:2000,required:true,multiline:true,placeholder:'Describe the work',value:old?.title,error:error?.message}),select({label:'Agent',key:'mission-agent',name:'agent',options:state.agents.map(a=>({value:a.id,label:a.name})),value:old?.agent??state.agents[0].id})],
   onConfirm(form){const title=form.elements.title.value,agent=state.agents.find(a=>a.id===form.elements.agent.value);if(!title.trim())return{key:'mission-title',message:'Describe the work to create the draft.'};
    const first=agent.scope&1||agent.scope&2;if(!first)return{key:'mission-title',message:`${agent.name} was not granted any source. Register it again with access.`};
-   if(ctx.act(()=>createMission(state,title,agent.name,agent.scope,first,core))){setLayout(wm.open(layout(),'agents'));notify({tone:'info',title:'Mission ready for review',body:`${title.trim().slice(0,120)}. Draft only, nothing has run.`,action:{label:'Open',command:'open:agents'}})}}});
+   const no=refusal(()=>createMission(state,title,agent.name,agent.scope,first,core));if(no)return{key:'mission-title',message:no};setLayout(wm.open(layout(),'agents'));notify({tone:'info',title:'Mission ready for review',body:`${title.trim().slice(0,120)}. Draft only, nothing has run.`,action:{label:'Open',command:'open:agents'}})}});
 }
 function reviewDialog(id){
  const m=ctx.space().missions.find(x=>x.id===id);if(!m||m.status!==0||blocked())return;let scope=m.scope&3;
@@ -279,23 +281,31 @@ function deleteNoteDialog(id){
   onConfirm(){let next;if(ctx.act(()=>{next=deleteNote(state,id);ui.editing=null;ui.note=ctx.phone?null:next})){ctx.say('Note deleted');setTimeout(()=>{if(!(next&&ctx.focus('note:'+next)))ctx.focus('new-note')||focusCurrent()})}}});
 }
 async function importFile(file){
- const first=Boolean(ui.setup),fail=body=>notify({tone:'error',title:first?'Backup not restored':'Backup not imported',body:first?(file.size>BACKUP_LIMIT?body:'This file is not a SILEXARA backup.')+' Nothing was changed.':body+' Your current data was not changed.',action:{label:'Choose file',command:'import-backup'}});
- if(!file)return;if(file.size>BACKUP_LIMIT)return fail('The file is over 4 MB.');
- let incoming;try{incoming=validate(JSON.parse(await file.text()))}catch(e){return fail(e instanceof SyntaxError?'The file is not valid JSON.':e.message)}
+ const first=Boolean(ui.setup),fail=body=>notify({tone:'error',title:first?'Backup not restored':'Backup not imported',body:`${body} ${first?'Nothing was changed.':'Your current data was not changed.'}`,action:{label:'Choose file',command:'import-backup'}});
+ if(!file)return;if(file.size>LIMITS.file)return fail('The file is over 16 MB, more than any SILEXARA backup.');
+ let incoming;try{incoming=validate(JSON.parse(await file.text()))}catch(e){return fail(/newer version/.test(e.message)?e.message:first?'This file is not a SILEXARA backup.':e instanceof SyntaxError?'The file is not valid JSON.':e instanceof DOMException?'The file could not be read.':e.message)}
+ const full=()=>fail('There is no room for this backup in this browser.');
  // On first use there is nothing to replace, so there is nothing to confirm.
- if(ui.setup){openFirst(incoming);notify({tone:'success',title:'Backup restored',body:`${plural(incoming.workspaces.length,'workspace')} from ${short(file.name)}.`});return}
+ if(ui.setup){if(!store(KEYS.state,incoming))return full();openFirst(incoming);notify({tone:'success',title:'Backup restored',body:`${plural(incoming.workspaces.length,'workspace')} from ${short(file.name)}.`});return}
  ask({title:'Replace this workspace data?',body:`The backup has ${incoming.workspaces.length===1?'1 workspace':incoming.workspaces.length+' workspaces'} and replaces every workspace on this device. Export the current data first if you need it.`,confirm:'Replace data',cancel:'Keep current data',danger:true,duration:pace(),
-  onConfirm(){if(!leaveRecovery())return;state=incoming;resetUi();session.notices=session.notices.filter(n=>!n.undo);$('toast').replaceChildren();saveSession();persist();refresh();renderStatus();notify({tone:'success',title:'Backup imported',body:'Every workspace on this device was replaced.'})}});
+  onConfirm(){if(!replaceData(incoming,full))return;$('toast').replaceChildren();notify({tone:'success',title:'Backup imported',body:'Every workspace on this device was replaced.'})}});
 }
-// Keeps a copy of unreadable data before anything is written over it.
-function leaveRecovery(){
- if(!loadError)return true;
- if(!store(KEYS.recovery,loadError.raw)){notify({tone:'error',title:'Could not keep a copy',body:'Save the unreadable data to a file first, then try again.',action:{label:'Save file',command:'export-recovery'}});return false}
- loadError=null;return true;
+// Puts other data in place of what is saved, or changes nothing. Unreadable data is copied first, next to any earlier copy.
+function replaceData(next,full){
+ let copy=null;
+ if(loadError){
+  const raw=loadError.raw;let key=KEYS.recovery,n=1,there;while((there=read(key))!=null&&there!==raw)key=`${KEYS.recovery}:${++n}`;
+  if(there==null&&store(key,raw))copy=key;
+  if(there==null&&!copy&&!loadError.copied){notify({tone:'error',title:'No room for a copy',body:'Save the unreadable data to a file, then try again.',action:{label:'Save file',command:'export-recovery'}});return false}
+ }
+ if(!store(KEYS.state,next)){if(copy)localStorage.removeItem(copy);full();return false}
+ clearTimeout(saveTimer);saveTimer=0;loadError=null;save={ok:true};state=next;resetUi();
+ const ids=new Set(state.workspaces.map(w=>w.id));for(const id of Object.keys(session.layouts))if(!ids.has(id))delete session.layouts[id];
+ session.notices=session.notices.filter(n=>!n.undo);saveSession();refresh();renderStatus();return true;
 }
 const resetUi=()=>Object.assign(ui,{filter:'all',draftTask:'',taskError:null,note:null,editing:null});
 
-function exportBackup(){if(blocked())return false;if(saveTimer)persist();download(JSON.stringify(validate(state),null,2),'silexara-backup.json','application/json');return true}
+function exportBackup(){if(blocked())return false;if(saveTimer)persist();download(backup(validate(state)),'silexara-backup.json','application/json');return true}
 
 // ---- Commands --------------------------------------------------------------------------------
 function launcherItems(){
@@ -319,14 +329,14 @@ const COMMANDS={
  'finish-setup'(){if(ui.setup)openFirst(fresh(ui.setup.name))},
  'queue-mission'(id){if(ctx.act(()=>reviewMission(state,id,1,core))){notify({tone:'info',title:'Queued on this device',body:'It stays here until an agent is connected. Nothing has run.'});focusCurrent()}},
  'new-task'(){if(blocked())return;setLayout(wm.open(layout(),'tasks'));ctx.focus('task-title')},
- 'new-note'(){if(blocked())return;ctx.act(()=>{const n=createNote(state,ctx.now().getTime());ui.note=n.id;ui.editing=n.id});setLayout(wm.open(layout(),'notes'));ctx.focus('note-editor')},
+ 'new-note'(){if(!ctx.act(()=>{const n=createNote(state,ctx.now().getTime());ui.note=n.id;ui.editing=n.id}))return;setLayout(wm.open(layout(),'notes'));ctx.focus('note-editor')},
  'edit-note'(id){ctx.set({note:id,editing:id});ctx.focus('note-editor')},
  'preview-note'(){ctx.set({editing:null});ctx.focus('tool:edit')},
  'export-note'(id){const n=noteList(ctx.space()).find(x=>x.id===id);if(!n)return;const name=noteTitle(n.body).toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,60)||'note';download(n.body,name+'.md','text/markdown;charset=utf-8');notify({tone:'success',title:'Note exported',body:`${name}.md was sent to your downloads.`})},
  'export-backup'(){if(exportBackup())notify({tone:'success',title:'Backup exported',body:'silexara-backup.json was sent to your downloads.'})},
  'import-backup'(){$('import-file').click()},
- 'export-recovery'(){if(loadError)download(loadError.raw,'silexara-unreadable-data.txt','text/plain;charset=utf-8')},
- 'start-empty'(){ask({title:'Start empty?',body:'You begin with a new workspace. A copy of the unreadable data stays on this device.',confirm:'Start empty',danger:true,onConfirm(){if(!leaveRecovery())return;state=fresh();persist();refresh();renderStatus()}})},
+ 'export-recovery'(){if(!loadError)return;download(loadError.raw,'silexara-unreadable-data.txt','text/plain;charset=utf-8');loadError.copied=true},
+ 'start-empty'(){ask({title:'Start empty?',body:'You begin with a new workspace. A copy of the unreadable data stays on this device.',confirm:'Start empty',danger:true,onConfirm(){if(replaceData(fresh(),()=>notify({tone:'error',title:'Could not start empty',body:'This browser did not save the new workspace. The unreadable data is still here.'})))$('toast').replaceChildren()}})},
  'toggle-theme'(){ctx.prefer({theme:ctx.effective.theme==='dark'?'light':'dark'});ctx.say(`${ctx.effective.theme==='dark'?'Dark':'Light'} theme`)},
  notifications:toggleNotices,
  'next-window'(){setLayout(wm.cycle(layout(),1))},'previous-window'(){setLayout(wm.cycle(layout(),-1))},
@@ -334,7 +344,7 @@ const COMMANDS={
  'toggle-max':app=>onWindow(app,wm.toggleMax),minimize:app=>onWindow(app,wm.minimize),'close-window':app=>onWindow(app,wm.close),
 };
 function onWindow(app,change){const target=app&&wm.find(layout(),app)?app:wm.active(layout());if(!target||ctx.phone)return;setLayout(change(layout(),target))}
-function run(command,arg){const[name,...rest]=command.split(':');COMMANDS[name]?.(...(rest.length?[rest.join(':'),arg]:[arg]))}
+function run(command,arg){const[name,...rest]=command.split(':');if(Object.hasOwn(COMMANDS,name))COMMANDS[name](...(rest.length?[rest.join(':'),arg]:[arg]))}
 
 // ---- Start -----------------------------------------------------------------------------------
 async function loadCore(){
@@ -386,4 +396,4 @@ async function boot(){
  root.dataset.ready='true';
 }
 // Without a verified core there are no policies, so nothing opens.
-boot().catch(e=>{$('fatal').textContent='Silexara could not start its verified core, so nothing was opened or changed. '+e.message;$('fatal').hidden=false;$('home').hidden=true;document.querySelectorAll('button,input,textarea,select').forEach(x=>{x.disabled=true});console.error(e)});
+boot().catch(e=>{$('fatal').textContent=`SILEXARA could not start. Your data is still in this browser, and nothing was changed. ${e.message}`;$('fatal').hidden=false;$('home').hidden=true;document.querySelectorAll('button,input,textarea,select').forEach(x=>{x.disabled=true});console.error(e)});
