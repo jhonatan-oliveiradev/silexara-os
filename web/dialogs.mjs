@@ -1,6 +1,6 @@
 import {h,icon,arrowKeys} from './dom.mjs';
 import {button,divider,keycap} from './components.mjs';
-import {appear,fade,vanish} from './motion.mjs';
+import {appear,fade,refuse,unfold,vanish} from './motion.mjs';
 import {clock} from './format.mjs';
 // Native <dialog> gives the focus trap, the inert background and Escape.
 function present(dialog,{duration='quick',returnTo}={}){
@@ -24,7 +24,7 @@ export function ask({title,body,build,confirm,cancel='Cancel',danger,icon:name,o
  const draw=error=>{const old=fields.childElementCount?Object.fromEntries(new FormData(form)):null;fields.replaceChildren(...[build(error,old)].flat())};
  if(build)draw();
  const dialog=h('dialog',{class:'dialog','aria-labelledby':id+'-t','aria-describedby':id+'-b',role:danger?'alertdialog':null},form);
- form.addEventListener('submit',e=>{e.preventDefault();const error=onConfirm(form);if(error){draw(error);form.querySelector(`[data-key="${error.key}"]`)?.focus();return}close()});
+ form.addEventListener('submit',e=>{e.preventDefault();const error=onConfirm(form);if(error){draw(error);const at=form.querySelector(`[data-key="${error.key}"]`);at?.focus();refuse(at);return}close()});
  const close=present(dialog,{duration,returnTo});
  const control=form.querySelector('.control'),start=control??form.querySelector('.dialog-actions .btn');start.focus();if(control?.value)control.select?.();
  return close;
@@ -35,7 +35,7 @@ export function launcher({items,duration}){
  const input=h('input',{class:'query',type:'text',role:'combobox','aria-expanded':'true','aria-controls':'launcher-list','aria-autocomplete':'list','aria-label':'Search or run a command',placeholder:'Search or run a command',autocomplete:'off',spellcheck:'false',maxlength:120});
  const list=h('div',{class:'results',id:'launcher-list',role:'listbox','aria-label':'Results'}),none=h('div',{class:'no-results',hidden:true}),live=h('p',{class:'sr-only','aria-live':'polite'});
  const panel=h('div',{class:'launcher'},h('div',{class:'query-row'},icon('search',24),input,h('button',{type:'button',class:'key-button','aria-label':'Esc, close launcher',onClick:()=>close()},keycap('Esc'))),list,none,h('div',{class:'hints','aria-hidden':'true'},[['Up / Down','Move'],['Enter','Open'],['Esc','Close']].map(([k,v])=>h('span',null,keycap(k),v))),live);
- const run=i=>{const item=shown[i];if(!item)return;close();item.run()};
+ const run=i=>{const item=shown[i],row=list.children[i];if(!item)return;close();item.run(row)};
  const mark=()=>{[...list.children].forEach((x,i)=>x.setAttribute('aria-selected',String(i===at)));const row=list.children[at];if(row){input.setAttribute('aria-activedescendant',row.id);row.scrollIntoView({block:'nearest'})}else input.removeAttribute('aria-activedescendant')};
  const draw=()=>{const q=input.value;shown=search(items,q);at=0;
   list.replaceChildren(...shown.map((x,i)=>h('div',{class:'result',role:'option',id:'launcher-'+i,onPointermove:()=>{if(at!==i){at=i;mark()}},onClick:()=>run(i)},icon(x.icon),h('span',{class:'strong'},x.label),h('span',{class:'muted'},x.detail),keycap('Enter'))));
@@ -59,13 +59,13 @@ export function search(items,query){
 let openPopup=null;
 export const closePopup=(focus=true)=>{const p=openPopup;if(!p)return false;openPopup=null;p.node.inert=true;vanish(p.node,'quick').then(()=>p.node.remove());p.anchor?.setAttribute('aria-expanded','false');removeEventListener('pointerdown',p.outside,true);if(focus&&p.anchor?.isConnected)p.anchor.focus({preventScroll:true});return true};
 function popup(node,anchor){
- closePopup(false);document.body.append(node);appear(node);anchor?.setAttribute('aria-expanded','true');
+ closePopup(false);document.body.append(node);anchor?.setAttribute('aria-expanded','true');
  const outside=e=>{if(!node.contains(e.target)&&!anchor?.contains(e.target))closePopup(false)};
  openPopup={node,anchor,outside};addEventListener('pointerdown',outside,true);
 }
 export const popupOpenFor=anchor=>Boolean(openPopup&&openPopup.anchor===anchor);
 // `reason` turns an item off and says why. It can still take focus, so that the reason is read.
-const menuRow=close=>i=>i==='-'?divider():h('button',{type:'button',role:i.checked==null?'menuitem':'menuitemradio',class:'menu-item'+(i.danger?' is-danger':''),'aria-checked':i.checked==null?null:String(i.checked),'aria-disabled':i.reason?'true':null,tabindex:'-1',disabled:i.disabled,onClick:()=>{if(i.reason)return;close();i.run()}},icon(i.icon,16),h('span',{class:'menu-label'},i.label),(i.reason||i.hint)&&h('span',{class:'menu-hint'},i.reason||i.hint));
+const menuRow=close=>i=>i==='-'?divider():h('button',{type:'button',role:i.checked==null?'menuitem':'menuitemradio',class:'menu-item'+(i.danger?' is-danger':''),'aria-checked':i.checked==null?null:String(i.checked),'aria-disabled':i.reason?'true':null,tabindex:'-1',disabled:i.disabled,onClick:e=>{if(i.reason){refuse(e.currentTarget);return}close();i.run()}},icon(i.icon,16),h('span',{class:'menu-label'},i.label),(i.reason||i.hint)&&h('span',{class:'menu-hint'},i.reason||i.hint));
 // On a phone the same items come up from the bottom, with the name of the item they act on.
 export function sheet({title,items}){
  const list=arrowKeys(h('div',{role:'menu','aria-label':title},items.filter(i=>i!=='-').map(i=>menuRow(()=>close())({...i,hint:null}))),'.menu-item');
@@ -75,7 +75,7 @@ export function sheet({title,items}){
 export function menu({label,items,anchor,x,y}){
  const row=menuRow(closePopup),node=arrowKeys(h('div',{class:'menu',role:'menu','aria-label':label},items.map(row)),'.menu-item');
  popup(node,anchor);
- const box=node.getBoundingClientRect();node.style.left=Math.max(8,Math.min(x,innerWidth-box.width-8))+'px';node.style.top=Math.max(8,Math.min(y,innerHeight-box.height-8))+'px';
+ const box=node.getBoundingClientRect();node.style.left=Math.max(8,Math.min(x,innerWidth-box.width-8))+'px';node.style.top=Math.max(8,Math.min(y,innerHeight-box.height-8))+'px';unfold(node,anchor);
  node.addEventListener('keydown',e=>{if(e.key==='Tab'){e.preventDefault();closePopup()}});
  (node.querySelector('[aria-checked=true]')??node.querySelector('.menu-item:not(:disabled)'))?.focus();
 }
@@ -85,5 +85,5 @@ export function noticeCard(n,{now,onDismiss,onAction}){
 }
 export function notices({list,anchor,now,onDismiss,onAction,onClear}){
  const node=h('div',{class:'notices',role:'dialog','aria-label':'Notifications',tabindex:'-1'}),draw=items=>node.replaceChildren(...(items.length?[...items.map(n=>noticeCard(n,{now,onDismiss:()=>{draw(onDismiss(n.id));node.focus()},onAction:()=>{closePopup(false);onAction(n)}})),items.length>1&&h('div',{class:'notices-clear'},button({label:'Dismiss all',onClick:()=>{draw(onClear());node.focus()}}))].filter(Boolean):[h('div',{class:'notification'},h('div',{class:'notification-row'},icon('bell'),h('div',{class:'notification-text'},h('p',{class:'strong'},'Nothing new'),h('p',{class:'muted'},'Backups, reviews and problems show up here.'))))]));
- draw(list);popup(node,anchor);node.focus();
+ draw(list);popup(node,anchor);unfold(node,anchor);node.focus();
 }

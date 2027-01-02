@@ -1,5 +1,5 @@
 import {h,icon,arrowKeys} from '../dom.mjs';
-import {button,documentView,iconButton,sidebar,statePanel} from '../components.mjs';
+import {button,documentView,iconButton,mark,sidebar,statePanel} from '../components.mjs';
 import {noteExcerpt,noteTitle,saveNote,updateNote} from '../state.mjs';
 import {parse} from '../markdown.mjs';
 import {savedAt,when} from '../format.mjs';
@@ -13,7 +13,7 @@ export function view(ctx,{narrow}){
  const list=noteList(space),picked=list.find(n=>n.id===ctx.ui.note)??(ctx.phone||(narrow&&ctx.ui.note==='list')?null:list[0]),editing=picked&&(ctx.ui.editing===picked.id||!picked.body.trim());
  const newNote=button({label:'New note',icon:'edit',key:'new-note',onClick:()=>ctx.run('new-note')});
  const empty=statePanel({icon:'plus',title:`No notes in ${space.title}`,body:'Start one. It is saved as Markdown on this device.',actions:[button({label:'New note',key:'new-note-empty',onClick:()=>ctx.run('new-note')})]});
- const item=n=>{const el=h('button',{type:'button',class:'note-item','data-key':'note:'+n.id,'aria-current':n===picked?'true':null,onClick:()=>{ctx.ui.editing=null;ctx.set({note:n.id});if(narrow)ctx.focus('note-back')},onKeydown:e=>{if(e.key==='Delete'&&!n.scratchpad){e.preventDefault();ctx.run('delete-note:'+n.id)}}},h('span',{class:'strong'},nameOf(n)),h('span',null,n.scratchpad?noteTitle(n.body):noteExcerpt(n.body)),h('span',null,timeOf(n,now)));return el};
+ const item=n=>{const el=h('button',{type:'button',class:'note-item','data-key':'note:'+n.id,'aria-current':n===picked?'true':null,onClick:()=>{ctx.ui.editing=null;ctx.set({note:n.id});if(narrow)ctx.focus('note-back')},onKeydown:e=>{if(e.key==='Delete'&&!n.scratchpad){e.preventDefault();ctx.run('delete-note:'+n.id)}}},h('span',{class:'strong'},nameOf(n)),h('span',null,n.scratchpad?noteTitle(n.body):noteExcerpt(n.body)),h('span',null,timeOf(n,now)),n===picked&&mark('note'));return el};
  const items=arrowKeys(h('div',{class:'note-items'},list.map(item)),'.note-item');
  const side=narrow?null:sidebar('Notes',null,newNote,items);
  if(!picked){

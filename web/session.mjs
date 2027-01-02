@@ -35,4 +35,7 @@ export function readSession(raw,map=idMap(idsIn(parse(raw)))){
  const notices=noticesOf(s).filter(n=>n&&text(n.id,80)&&TONES.includes(n.tone)&&text(n.title,200)&&text(n.body,2400)&&Number.isFinite(n.at)).slice(0,20).map(n=>({id:n.id,tone:n.tone,title:n.title,body:n.body,at:n.at,read:n.read===true,...(readUndo(n.undo)?{undo:{...(({homes,...rest})=>Array.isArray(homes)&&homes.length&&homes.every(x=>text(x,80))?{...rest,homes:homes.slice(0,64).map(to)}:rest)(n.undo),space:to(n.undo.space),next:to(n.undo.next),item:{...n.undo.item,id:to(n.undo.item.id)}}}:{}),...(n.action&&text(n.action.label,40)&&text(n.action.command,80)?{action:{label:n.action.label,command:n.action.command}}:{})}));
  return{layouts,notices};
 }
+// What opens first, read without checking the data, so that a slow start can show its shape. Returns null when there is nothing saved.
+export function peek(rawState,rawSession){
+ if(!rawState)return null;const s=parse(rawState),id=s?.workspaces?.[s.selected]?.id,own=layoutsOf(parse(rawSession)).find(([k])=>k===id);return sanitizeLayout(own?.[1])}
 export const addNotice=(list,n)=>[n,...list].slice(0,20);
