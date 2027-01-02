@@ -1,7 +1,7 @@
 // Preferences, window layouts and notices. Kept apart from workspace data and left out of backups.
 import {sanitizeLayout} from './windows.mjs';
-import {idMap,idsOf,validate} from './state.mjs';
-export const KEYS={state:'silexara:state:v2',legacyState:'personal-os-preview:v1',recovery:'silexara:state:recovery',prefs:'silexara:prefs:v1',legacyTheme:'silexara:appearance:v1',session:'silexara:session:v1'};
+import {idMap,idsOf,inherited,validate} from './state.mjs';
+export const KEYS={state:'silexara:state:v2',legacyState:'personal-os-preview:v1',recovery:'silexara:state:recovery',original:'silexara:original',prefs:'silexara:prefs:v1',legacyTheme:'silexara:appearance:v1',session:'silexara:session:v1'};
 const parse=raw=>{try{return JSON.parse(raw)}catch{return null}};
 const tri=v=>typeof v==='boolean'?v:null;
 // null means "follow the system".
@@ -20,11 +20,19 @@ export function readSaved(rawState,rawSession){
  const s=JSON.parse(rawState),saved=parse(rawSession),own=new Set(idsOf(s)),map=idMap([...own,...idsIn(saved)]);
  // An earlier build replaced the ID in the state only, with a dash added for each ID in its way. Follow it there.
  for(const id of new Set(spacesIn(saved)))if(map.has(id)&&!own.has(id)){let to='id-'+id;while(own.has(to+'-'))to+='-';if(own.has(to))map.set(id,to)}
- return{state:validate(s,map),session:readSession(rawSession,map),moved:map.size>0}}
+ const state=validate(s,map),session=readSession(rawSession,map);
+ for(const n of session.notices)if(n.undo&&!n.undo.homes)Object.assign(n.undo,homesOf(state,n.undo));
+ return{state,session,moved:map.size>0}}
+// `homes` lists the workspaces that a deleted item can belong to. A new Undo knows its own. One from the earlier build that replaced IDs
+// in the state only may name the workspace next to it. The item that came after it settles that, and otherwise the person is asked.
+function homesOf(state,undo){
+ const own={homes:[undo.space]};if(!undo.space.startsWith('id-')||!inherited(undo.space.slice(3)))return own;
+ const near=state.workspaces.filter(w=>w.id.startsWith(undo.space)&&/^-*$/.test(w.id.slice(undo.space.length))),home=undo.next&&near.find(w=>w[undo.kind].some(x=>x.id===undo.next));
+ return home?{space:home.id,homes:[home.id]}:near.some(w=>w.id!==undo.space)?{homes:near.map(w=>w.id)}:own}
 export function readSession(raw,map=idMap(idsIn(parse(raw)))){
  const s=parse(raw)??{},layouts=noLayouts(),to=id=>map.get(id)??id;
  for(const[id,l]of layoutsOf(s))if(/^[\w-]{1,80}$/.test(id))layouts[to(id)]=sanitizeLayout(l);
- const notices=noticesOf(s).filter(n=>n&&text(n.id,80)&&TONES.includes(n.tone)&&text(n.title,200)&&text(n.body,2400)&&Number.isFinite(n.at)).slice(0,20).map(n=>({id:n.id,tone:n.tone,title:n.title,body:n.body,at:n.at,read:n.read===true,...(readUndo(n.undo)?{undo:{...n.undo,space:to(n.undo.space),next:to(n.undo.next),item:{...n.undo.item,id:to(n.undo.item.id)}}}:{}),...(n.action&&text(n.action.label,40)&&text(n.action.command,80)?{action:{label:n.action.label,command:n.action.command}}:{})}));
+ const notices=noticesOf(s).filter(n=>n&&text(n.id,80)&&TONES.includes(n.tone)&&text(n.title,200)&&text(n.body,2400)&&Number.isFinite(n.at)).slice(0,20).map(n=>({id:n.id,tone:n.tone,title:n.title,body:n.body,at:n.at,read:n.read===true,...(readUndo(n.undo)?{undo:{...(({homes,...rest})=>Array.isArray(homes)&&homes.length&&homes.every(x=>text(x,80))?{...rest,homes:homes.slice(0,64).map(to)}:rest)(n.undo),space:to(n.undo.space),next:to(n.undo.next),item:{...n.undo.item,id:to(n.undo.item.id)}}}:{}),...(n.action&&text(n.action.label,40)&&text(n.action.command,80)?{action:{label:n.action.label,command:n.action.command}}:{})}));
  return{layouts,notices};
 }
 export const addNotice=(list,n)=>[n,...list].slice(0,20);

@@ -6,7 +6,7 @@ const isId=v=>typeof v==='string'&&/^[a-zA-Z0-9_-]{1,80}$/.test(v);
 const bounded=(v,max)=>Number.isInteger(v)&&v>=0&&v<=max;
 // Names that every object inherits, such as constructor, must never be an ID: one day something looks them up.
 // One map for everything that is opened together: state, layouts and Undo. A new ID never meets one that is already there.
-const inherited=v=>v in Object.prototype||v==='prototype';
+export const inherited=v=>v in Object.prototype||v==='prototype';
 export function idMap(ids){
  const given=new Set(ids),map=new Map();
  for(const v of given)if(typeof v==='string'&&inherited(v)){let to='id-'+v;for(let n=2;given.has(to);n++)to=`id-${v}-${n}`;map.set(v,to)}

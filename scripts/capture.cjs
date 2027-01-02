@@ -1,6 +1,6 @@
 // Draws the screens of the design file with the same data, clock and size, for side by side review.
 // node scripts/capture.cjs <output folder> [scale] [name filter, a regular expression]. A screen with no workspace starts at first use.
-const {chromium}=require('playwright'),fs=require('node:fs'),path=require('node:path');
+const playwright=require('playwright'),fs=require('node:fs'),path=require('node:path');
 const [out='captures',scale='1',only='']=process.argv.slice(2),seed=fs.readFileSync(path.join(__dirname,'fixtures/design.json'),'utf8');
 const url='file://'+path.resolve(__dirname,'../SILEXARA-OS-0.3.html'),desk=[1440,900],phone=[390,844],tablet=[768,1024];
 const open=async(p,name)=>{await p.keyboard.press('Control+k');await p.keyboard.type(name);await p.keyboard.press('Enter')};
@@ -9,7 +9,13 @@ const tab=(p,name)=>p.locator('#tab-bar').getByText(name,{exact:true}).click();
 const more=(p,name)=>p.getByRole('button',{name:'More for '+name,exact:true}).click(),item=(p,name)=>p.getByRole('menuitem',{name}).click(),spaces=p=>p.keyboard.press('Control+ArrowUp'),phoneSpaces=async p=>{await tab(p,'More');await p.locator('#more').getByText('Workspaces').click()};
 const step=async(p,n)=>{if(n)await click(p,'Set up');if(n>1)await click(p,'Continue')};
 const NOTE='Write the release note';
+const EMPTY={version:2,selected:0,workspaces:[{id:'w',title:'Personal',note:'',tasks:[],notes:[],missions:[]}],agents:[]},WORD='Donaudampfschifffahrtsgesellschaftskapitaen',LONG={...EMPTY,workspaces:[{...EMPTY.workspaces[0],title:WORD+WORD,tasks:[{id:'t',title:WORD+WORD,status:0}],missions:[{id:'m',title:WORD+WORD,provider:WORD+WORD,status:0,scope:1,granted:3}]}]};
+const backupFile=p=>p.locator('#import-file').setInputFiles({name:'silexara-backup.json',mimeType:'application/json',buffer:Buffer.from(seed)});
+const data=p=>open(p,'import');
+// The `selected` value can be a whole state instead.
 const SCREENS={
+ 'empty-tasks':[desk,EMPTY,p=>open(p,'Tasks')],'empty-notes':[desk,EMPTY,p=>open(p,'Notes')],'empty-agents':[desk,EMPTY,p=>open(p,'Agents')],'tasks-keyboard':[desk,0,async p=>{await open(p,'Tasks');await p.getByPlaceholder('What do you want to accomplish?').focus();for(let i=0;i<4;i++)await p.keyboard.press('Tab')}],'import-confirm':[desk,0,async p=>{await data(p);await backupFile(p)}],
+ 'phone-empty-tasks':[phone,EMPTY,p=>tab(p,'Tasks')],'phone-data':[phone,0,data],'phone-long-home':[[320,568],LONG],'phone-long-agents':[phone,LONG,p=>tab(p,'Agents')],
  home:[desk,0],'launcher':[desk,0,async p=>{await p.keyboard.press('Control+k')}],'launcher-search':[desk,0,async p=>{await p.keyboard.press('Control+k');await p.keyboard.type('no')}],'launcher-empty':[desk,0,async p=>{await p.keyboard.press('Control+k');await p.keyboard.type('paint')}],
  'workspace-menu':[desk,0,p=>p.locator('#ws-switch').click()],notifications:[desk,0,async p=>{await p.locator('[data-app=settings]').first().click();await p.getByRole('button',{name:'Data and privacy'}).click();await click(p,'Export backup');await p.locator('#brand').click();await p.locator('#bell').click()}],
  workspaces:[desk,0,p=>p.keyboard.press('Control+ArrowUp')],'new-workspace':[desk,0,async p=>{await p.keyboard.press('Control+ArrowUp');await p.keyboard.press('Alt+Shift+N');await click(p,'Create workspace')}],
@@ -31,12 +37,12 @@ const SCREENS={
 };
 SCREENS['tiled-dark'][2]=SCREENS.tiled[2];
 (async()=>{
- fs.mkdirSync(out,{recursive:true});const browser=await chromium.launch();
+ fs.mkdirSync(out,{recursive:true});const browser=await playwright[process.env.BROWSER||'chromium'].launch();
  for(const[name,[size,workspace,act,theme='light']]of Object.entries(SCREENS)){
   if(!new RegExp(only).test(name))continue;
   const c=await browser.newContext({viewport:{width:size[0],height:size[1]},deviceScaleFactor:Number(scale),colorScheme:theme,hasTouch:size===phone,timezoneId:'UTC'}),p=await c.newPage();
   p.on('pageerror',e=>{console.log(name,'page error',e.message);process.exitCode=1});
-  await p.clock.setFixedTime(new Date('2027-01-01T12:24:00Z'));if(workspace!=null)await p.addInitScript(s=>localStorage.setItem('silexara:state:v2',s),JSON.stringify({...JSON.parse(seed),selected:workspace}));
+  await p.clock.setFixedTime(new Date('2027-01-01T12:24:00Z'));if(workspace!=null)await p.addInitScript(s=>localStorage.setItem('silexara:state:v2',s),JSON.stringify(typeof workspace==='object'?workspace:{...JSON.parse(seed),selected:workspace}));
   await p.setDefaultTimeout(3000);await p.goto(url);await p.waitForSelector('html[data-ready=true]');
   try{await act?.(p)}catch(e){console.log(name,e.message.split('\n').slice(0,4).join(' | '));process.exitCode=1}
   await p.mouse.move(size[0]/2,size[1]-2);await p.waitForTimeout(600);await p.screenshot({path:path.join(out,name+'.png')});await c.close();

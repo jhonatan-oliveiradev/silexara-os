@@ -72,8 +72,8 @@ The core owns policy and transition checks. The host owns persistence, rendering
 sh scripts/build.sh
 # Only the interface, without the Blood toolchain:
 node scripts/build-preview.mjs && node --test scripts/*.test.mjs
-# Chromium checks, with Playwright installed. CHROMIUM_PATH is optional:
-node scripts/qa.cjs && node scripts/qa-design.cjs
+# Browser checks, with Playwright installed. BROWSER can be chromium, firefox or webkit. CHROMIUM_PATH is optional:
+node scripts/qa.cjs && node scripts/qa-design.cjs && node scripts/qa-homologation.cjs
 # Screens with sample data, for review:
 node scripts/capture.cjs captures 2
 ```
@@ -96,7 +96,7 @@ Read [design system](docs/design-system.md), [desktop shell decisions](docs/deci
 
 ## Status and credits
 
-The initial Blood compiler was verified against its official archive SHA-256, four native Blood tests passed; the current preview keeps that same core, byte for byte, and adds Node and Chromium tests. Inter and Geist Mono are bundled under the SIL Open Font License 1.1. No claimed Linux native build or running agents yet. [Aer](https://github.com/the-25/aer-browser) is a design/architecture reference only; no Aer code is bundled. SILEXARA is independent of Apple and of the optional ecosystem tools.
+The initial Blood compiler was verified against its official archive SHA-256, four native Blood tests passed; the current preview keeps that same core, byte for byte, and adds Node, Chromium, Firefox and WebKit tests. Inter and Geist Mono are bundled under the SIL Open Font License 1.1. No claimed Linux native build or running agents yet. [Aer](https://github.com/the-25/aer-browser) is a design/architecture reference only; no Aer code is bundled. SILEXARA is independent of Apple and of the optional ecosystem tools.
 
 **MIT licensed original source.** Contributions welcome.
 

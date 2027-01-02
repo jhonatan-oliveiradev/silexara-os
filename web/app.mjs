@@ -24,39 +24,53 @@ const DOCK=['launcher','|','home','tasks','notes','files','agents','orla','|','s
 const NARROW=704;
 const media=Object.fromEntries(Object.entries({dark:'(prefers-color-scheme: dark)',opaque:'(prefers-reduced-transparency: reduce)',reduced:'(prefers-reduced-motion: reduce)',phone:'(max-width: 767px)'}).map(([k,q])=>[k,matchMedia(q)]));
 const read=key=>{try{return localStorage.getItem(key)}catch{return null}};
-let core,state=fresh(),session={layouts:noLayouts(),notices:[]},prefs=readPrefs(read(KEYS.prefs),read(KEYS.legacyTheme)),loadError=null,save={ok:true},saveTimer=0,toastTimer=0,refused=false,moved=false;
+let core,state=fresh(),session={layouts:noLayouts(),notices:[]},prefs=readPrefs(read(KEYS.prefs),read(KEYS.legacyTheme)),loadError=null,save={ok:true},saveTimer=0,toastTimer=0,refused=false,moved=false,original=null,keyMenu=false;
 const frames=new Map();
 const ui={filter:'all',draftTask:'',taskError:null,note:null,editing:null,section:null,setup:null};
 
 // ---- Context given to every app -------------------------------------------------------------
 const ctx={
- ui,get state(){return state},get core(){return core},get prefs(){return prefs},get save(){return save},get loadError(){return loadError},
+ ui,get state(){return state},get core(){return core},get prefs(){return prefs},get save(){return save},get loadError(){return loadError},get hasCopies(){return Object.keys(copies()).length>0},
  get phone(){return media.phone.matches},get effective(){return resolvePrefs(prefs,systemPrefs())},
  space:()=>state.workspaces[state.selected],now:()=>new Date(),run:(command,arg)=>run(command,arg),refresh:()=>refresh(),say:text=>{$('live').textContent='';requestAnimationFrame(()=>{$('live').textContent=text})},
  set(change){Object.assign(ui,change);refresh()},
  focus:key=>focusKey($('stage'),key),
  // Structural changes: save at once and draw again.
- act(change){if(blocked())return false;try{change()}catch(e){notify({tone:'error',title:'That did not work',body:e.message});return false}persist();refresh();return true},
+ act(change){if(blocked())return false;sync();try{change()}catch(e){notify({tone:'error',title:'That did not work',body:e.message});return false}persist();refresh();return true},
  // Typing: save shortly after, and leave the field alone. When the text is refused, the field goes back to what was kept, and the reason is said once.
- write(field,kept,change){if(blocked())return false;try{change()}catch(e){const at=Math.min(field.selectionStart,kept.length);field.value=kept;field.setSelectionRange(at,at);if(!refused)notify({tone:'error',title:'That text was not added',body:e.message});refused=true;return false}refused=false;clearTimeout(saveTimer);saveTimer=setTimeout(persist,250);return true},
+ write(field,kept,change){if(blocked())return false;if(!saveTimer)sync();try{change();waiting.set(field,change)}catch(e){const at=Math.min(field.selectionStart,kept.length);field.value=kept;field.setSelectionRange(at,at);if(!refused)notify({tone:'error',title:'That text was not added',body:e.message});refused=true;return false}refused=false;clearTimeout(saveTimer);saveTimer=setTimeout(flush,250);return true},
  prefer(change){prefs={...prefs,...change};store(KEYS.prefs,prefs);applyPrefs();refresh()},
 };
 const systemPrefs=()=>({dark:media.dark.matches,opaque:media.opaque.matches,reduced:media.reduced.matches});
 function applyPrefs(){const on=ctx.effective;root.dataset.theme=on.theme;root.dataset.material=on.opaque?'opaque':'glass';root.dataset.motion=on.reduced?'reduced':'standard'}
-const store=(key,value)=>{try{localStorage.setItem(key,typeof value==='string'?value:JSON.stringify(value));return true}catch{return false}};
+// What this tab last read or wrote, to notice when another tab has saved since.
+const known={},waiting=new Map(); // `waiting`: typed text that is not saved yet, by field.
+const store=(key,value)=>{const text=typeof value==='string'?value:JSON.stringify(value);try{localStorage.setItem(key,text);known[key]=text;return true}catch{return false}};
 function blocked(){if(!loadError)return false;notify({tone:'error',title:'Saved data needs attention',body:'Import a backup or start empty before you change anything.',action:{label:'Go to Home',command:'home'}});return true}
+// Saves what was typed, on top of what another tab may have saved meanwhile.
+function flush(){sync();persist()}
 function persist(){
- clearTimeout(saveTimer);saveTimer=0;if(loadError)return;
+ clearTimeout(saveTimer);saveTimer=0;waiting.clear();if(loadError)return;
  const ok=moved?storeMoved():store(KEYS.state,state);if(ok===save.ok)return;
  save={ok};renderStatus();refresh();
- if(!ok)notify({tone:'error',title:'Changes are not saved',body:'This browser has no room left, or its storage is off. Export a backup to keep your work.',action:{label:'Export backup',command:'export-backup'}});
+ if(!ok&&moved&&!original.kept)notify({tone:'error',title:'Changes are not saved',body:'Some IDs had to be repaired, and there is no room here to keep the original data. Save it to a file to go on.',action:{label:'Save original',command:'export-original'}});
+ else if(!ok)notify({tone:'error',title:'Changes are not saved',body:'This browser has no room left, or its storage is off. Export a backup to keep your work.',action:{label:'Export backup',command:'export-backup'}});
 }
 // After IDs were replaced, state and session are written together or not at all, so that layouts and Undo never point to another workspace.
+// The data from before is copied first, or saved to a file when there is no room for a copy.
 function storeMoved(){
- const old=read(KEYS.session);if(!store(KEYS.session,session))return false;
- if(!store(KEYS.state,state)){if(old==null)localStorage.removeItem(KEYS.session);else store(KEYS.session,old);return false}
+ const old=read(KEYS.session),copy=original.kept?{}:keepCopy(KEYS.original,original.text);if(!copy)return false;
+ const back=()=>{if(copy.added)localStorage.removeItem(copy.added);return false};
+ if(!store(KEYS.session,session))return back();
+ if(!store(KEYS.state,state)){if(old==null)localStorage.removeItem(KEYS.session);else store(KEYS.session,old);return back()}
  moved=false;return true;
 }
+// Keeps a text next to any earlier copy. `added` names the new copy. Returns null when there is no room.
+function keepCopy(base,value){
+ let key=base,n=1,there;while((there=read(key))!=null&&there!==value)key=`${base}:${++n}`;
+ return there!=null?{}:store(key,value)?{added:key}:null;
+}
+const copies=()=>{try{return Object.fromEntries(Object.entries(localStorage).filter(([k])=>[KEYS.recovery,KEYS.original].some(b=>k===b||k.startsWith(b+':'))))}catch{return{}}};
 const saveSession=()=>ui.setup||(moved?storeMoved():store(KEYS.session,session));
 function download(text,name,type){const url=URL.createObjectURL(new Blob([text],{type})),a=h('a',{href:url,download:name});a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 
@@ -64,7 +78,7 @@ function download(text,name,type){const url=URL.createObjectURL(new Blob([text],
 const layout=()=>session.layouts[ctx.space().id]??=wm.freshLayout();
 const stage=()=>({w:$('stage').clientWidth,h:$('stage').clientHeight});
 function setLayout(next,{focus=true,draw=true}={}){
- const prev=layout();if(next===prev)return;
+ const prev=layout();if(next===prev)return;sync();
  session.layouts[ctx.space().id]=next;saveSession();renderShell(prev,draw);if(focus)focusCurrent();
 }
 function focusCurrent(){
@@ -173,7 +187,7 @@ function openFirst(next){state=next;save={ok:true};session={layouts:noLayouts(),
 
 // ---- Notices ---------------------------------------------------------------------------------
 function notify(n){
- const id=crypto.randomUUID(),item={...n,id,at:ctx.now().getTime(),read:false,...(n.undo?{action:{label:'Undo',command:'undo:'+id}}:{})};session.notices=addNotice(session.notices,item);saveSession();renderBar();ctx.say(`${n.title}. ${n.body}${n.undo&&!ctx.phone?' Press Control Z to undo.':''}`);showToast(item);
+ sync(); const id=crypto.randomUUID(),item={...n,id,at:ctx.now().getTime(),read:false,...(n.undo?{undo:{...n.undo,homes:[n.undo.space]},action:{label:'Undo',command:'undo:'+id}}:{})};session.notices=addNotice(session.notices,item);saveSession();renderBar();ctx.say(`${n.title}. ${n.body}${n.undo&&!ctx.phone?' Press Control Z to undo.':''}`);showToast(item);
 }
 // One notice that fades on its own, and under it the newest one that offers Undo. That one stays until it is used or dismissed.
 function showToast(item){
@@ -185,7 +199,7 @@ function showToast(item){
 }
 function hideToast(card){if(!card||card.inert)return;card.inert=true;vanish(card).then(()=>card.remove())}
 const passing=()=>$('toast').querySelector('.notification:not([data-stays]):not([inert])');
-function dropNotice(id){hideToast([...$('toast').children].find(x=>x.dataset.notice===id));session.notices=session.notices.filter(n=>n.id!==id);saveSession();renderBar();return session.notices}
+function dropNotice(id){sync();hideToast([...$('toast').children].find(x=>x.dataset.notice===id));session.notices=session.notices.filter(n=>n.id!==id);saveSession();renderBar();return session.notices}
 // An Undo that fails keeps its notice, so nothing is lost.
 function act(n){if(!n.undo)dropNotice(n.id);run(n.action.command)}
 function toggleNotices(){
@@ -197,7 +211,7 @@ function toggleNotices(){
 
 // ---- Dialogs ---------------------------------------------------------------------------------
 // Like ctx.act, for a dialog: it returns the reason instead of a notice, so the dialog stays open with what was typed.
-function refusal(change){try{change()}catch(e){return e.message}persist();refresh();return null}
+function refusal(change){sync();try{change()}catch(e){return e.message}persist();refresh();return null}
 const pace=()=>layout().view==='windows'?'quick':'slow';
 function newWorkspaceDialog(){
  if(blocked())return;
@@ -227,8 +241,19 @@ const short=title=>title.length>60?title.slice(0,60)+'…':title;
 function removeTask(id){const t=taskOf(id);if(t)remove('task:'+id,()=>deleteTask(state,id),{title:'Task deleted',body:`"${short(t.title)}" left this list.`})}
 function removeMission(id){const m=ctx.space().missions.find(x=>x.id===id);if(m)remove('discard:'+id,()=>discardMission(state,id),{title:'Mission discarded',body:`"${short(m.title)}" was ${['a draft','reviewed','queued'][m.status]}. Nothing had run.`})}
 function undo(id){
- const n=session.notices.find(x=>x.undo&&(!id||x.id===id));if(!n)return;
- let space;if(!ctx.act(()=>{space=restore(state,n.undo)}))return;
+ sync(); const n=session.notices.find(x=>x.undo&&(!id||x.id===id));if(!n)return;
+ const homes=n.undo.homes?.filter(spaceOf)??[];if(homes.length>1){homeDialog(n,homes);return}
+ putBack(n,homes[0]??n.undo.space);
+}
+// Old data can leave it open which workspace an item came from. Then the person says so.
+function homeDialog(n,homes){
+ if(blocked())return;const{kind,item}=n.undo,what=kind==='tasks'?'task':'mission';
+ ask({title:`Restore "${short(item.title)}" to which workspace?`,body:'It was deleted in an earlier version, and its workspace was not recorded clearly.',confirm:`Restore ${what}`,cancel:'Keep notice',duration:pace(),
+  build:(error,old)=>select({label:'Workspace',key:'undo-home',name:'home',options:homes.map(id=>({value:id,label:spaceOf(id).title})),value:old?.home??homes[0]}),
+  onConfirm(form){const home=form.elements.home.value;setTimeout(()=>putBack(n,home))}});
+}
+function putBack(n,home){
+ let space;if(!ctx.act(()=>{space=restore(state,{...n.undo,space:home})}))return;
  dropNotice(n.id);const{kind,item}=n.undo,what=kind==='tasks'?'Task':'Mission';
  if(space.id===ctx.space().id&&ctx.focus((kind==='tasks'?'task:':'discard:')+item.id))ctx.say(`${what} restored`);
  else{notify({tone:'success',title:`${what} restored`,body:`"${short(item.title)}" is back in ${space.title}.`});focusCurrent()}
@@ -251,7 +276,7 @@ function deleteWorkspaceDialog(id){
   returnTo:()=>ctx.focus(gone?next:from)||focusCurrent(),
   build:()=>h('div',{class:'dialog-export'},button({label:'Export backup first',icon:'download',onClick:()=>{exportBackup();done.textContent='silexara-backup.json was sent to your downloads.'}}),done),
   onConfirm(){const current=w===ctx.space(),view=layout().view;
-   if(!ctx.act(()=>{deleteWorkspace(state,id,core);delete session.layouts[id];if(current){resetUi();session.layouts[ctx.space().id]=wm.show(layout(),view)}session.notices=session.notices.filter(n=>n.undo?.space!==id)}))return;
+   if(!ctx.act(()=>{deleteWorkspace(state,id,core);delete session.layouts[id];if(current){resetUi();session.layouts[ctx.space().id]=wm.show(layout(),view)}session.notices=session.notices.map(n=>n.undo?.homes?{...n,undo:{...n.undo,homes:n.undo.homes.filter(x=>x!==id)}}:n).filter(n=>!n.undo||(n.undo.homes?n.undo.homes.length:n.undo.space!==id))}))return;
    gone=true;saveSession();for(const x of $('toast').querySelectorAll('[data-stays]'))if(!session.notices.some(n=>n.id===x.dataset.notice))x.remove();
    notify({tone:'success',title:'Workspace deleted',body:`${short(w.title)} was removed from this device. ${ctx.space().title} is ${current?'now':'still'} open.`})}});
 }
@@ -293,25 +318,24 @@ async function importFile(file){
  const full=()=>fail('There is no room for this backup in this browser.');
  // On first use there is nothing to replace, so there is nothing to confirm.
  if(ui.setup){if(!store(KEYS.state,incoming))return full();openFirst(incoming);notify({tone:'success',title:'Backup restored',body:`${plural(incoming.workspaces.length,'workspace')} from ${short(file.name)}.`});return}
- ask({title:'Replace this workspace data?',body:`The backup has ${incoming.workspaces.length===1?'1 workspace':incoming.workspaces.length+' workspaces'} and replaces every workspace on this device. Export the current data first if you need it.`,confirm:'Replace data',cancel:'Keep current data',danger:true,duration:pace(),
+ ask({title:'Replace this workspace data?',body:`The backup has ${incoming.workspaces.length===1?'1 workspace':incoming.workspaces.length+' workspaces'} and replaces every workspace on this device. Export the current data first if you need it.`,confirm:'Replace data',cancel:'Keep current data',danger:true,icon:'upload',duration:pace(),
   onConfirm(){if(!replaceData(incoming,full))return;$('toast').replaceChildren();notify({tone:'success',title:'Backup imported',body:'Every workspace on this device was replaced.'})}});
 }
 // Puts other data in place of what is saved, or changes nothing. Unreadable data is copied first, next to any earlier copy.
 function replaceData(next,full){
  let copy=null;
  if(loadError){
-  const raw=loadError.raw;let key=KEYS.recovery,n=1,there;while((there=read(key))!=null&&there!==raw)key=`${KEYS.recovery}:${++n}`;
-  if(there==null&&store(key,raw))copy=key;
-  if(there==null&&!copy&&!loadError.copied){notify({tone:'error',title:'No room for a copy',body:'Save the unreadable data to a file, then try again.',action:{label:'Save file',command:'export-recovery'}});return false}
+  const kept=keepCopy(KEYS.recovery,loadError.raw);copy=kept?.added;
+  if(!kept&&!loadError.copied){notify({tone:'error',title:'No room for a copy',body:'Save the unreadable data to a file, then try again.',action:{label:'Save file',command:'export-recovery'}});return false}
  }
  if(!store(KEYS.state,next)){if(copy)localStorage.removeItem(copy);full();return false}
- clearTimeout(saveTimer);saveTimer=0;loadError=null;moved=false;save={ok:true};state=next;resetUi();
+ clearTimeout(saveTimer);saveTimer=0;waiting.clear();loadError=null;moved=false;save={ok:true};state=next;resetUi();
  const ids=new Set(state.workspaces.map(w=>w.id));for(const id of Object.keys(session.layouts))if(!ids.has(id))delete session.layouts[id];
  session.notices=session.notices.filter(n=>!n.undo);saveSession();refresh();renderStatus();return true;
 }
 const resetUi=()=>Object.assign(ui,{filter:'all',draftTask:'',taskError:null,note:null,editing:null});
 
-function exportBackup(){if(blocked())return false;if(saveTimer)persist();download(backup(validate(state)),'silexara-backup.json','application/json');return true}
+function exportBackup(){if(blocked())return false;if(saveTimer)flush();download(backup(validate(state)),'silexara-backup.json','application/json');return true}
 
 // ---- Commands --------------------------------------------------------------------------------
 function launcherItems(){
@@ -342,6 +366,8 @@ const COMMANDS={
  'export-backup'(){if(exportBackup())notify({tone:'success',title:'Backup exported',body:'silexara-backup.json was sent to your downloads.'})},
  'import-backup'(){$('import-file').click()},
  'export-recovery'(){if(!loadError)return;download(loadError.raw,'silexara-unreadable-data.txt','text/plain;charset=utf-8');loadError.copied=true},
+ 'export-original'(){if(!moved)return;download(original.text,'silexara-original-data.json','application/json');original.kept=true;persist()},
+ 'export-copies'(){download(JSON.stringify(copies(),null,2),'silexara-earlier-copies.json','application/json');notify({tone:'success',title:'Copies exported',body:'silexara-earlier-copies.json was sent to your downloads.'})},
  'start-empty'(){ask({title:'Start empty?',body:'You begin with a new workspace. A copy of the unreadable data stays on this device.',confirm:'Start empty',danger:true,onConfirm(){if(replaceData(fresh(),()=>notify({tone:'error',title:'Could not start empty',body:'This browser did not save the new workspace. The unreadable data is still here.'})))$('toast').replaceChildren()}})},
  'toggle-theme'(){ctx.prefer({theme:ctx.effective.theme==='dark'?'light':'dark'});ctx.say(`${ctx.effective.theme==='dark'?'Dark':'Light'} theme`)},
  notifications:toggleNotices,
@@ -360,8 +386,8 @@ async function loadCore(){
  return c;
 }
 function loadState(){
- const raw=read(KEYS.state)??read(KEYS.legacyState),saved=read(KEYS.session);session=readSession(saved);if(!raw){showSetup(true);return}
- try{({state,session,moved}=readSaved(raw,saved))}catch(e){loadError={raw,message:e.message}}
+ const raw=read(KEYS.state)??read(KEYS.legacyState),saved=read(KEYS.session);session=readSession(saved);known[KEYS.state]=read(KEYS.state);known[KEYS.session]=saved;if(!raw){showSetup(true);return}
+ try{({state,session,moved}=readSaved(raw,saved));original={text:JSON.stringify({state:raw,session:saved}),kept:false}}catch(e){loadError={raw,message:e.message}}
 }
 function buildChrome(){
  $('brand').innerHTML=symbol;$('ws-chevron').append(icon('chevron-down',16));$('command-icon').append(icon('search',16));$('phone-search').append(icon('search'));$('bell').append(icon('bell'));
@@ -382,8 +408,29 @@ function tooltips(){
 function keyboard(e){
  if(ui.setup||e.defaultPrevented||e.isComposing||document.querySelector('dialog:modal'))return;
  if(e.key==='Escape'){const inside=e.target.closest?.('#toast [data-stays]'),note=inside??passing();if(closePopup())e.preventDefault();else if(note){e.preventDefault();if(inside){dropNotice(inside.dataset.notice);focusCurrent()}else hideToast(note)}return}
+ if(e.key==='F10'&&e.shiftKey&&!e.ctrlKey&&!e.altKey&&!e.metaKey){openItemMenu(e);return}
  const t=e.target,multiline=t.matches?.('textarea'),editable=multiline||t.matches?.('input:not([type=checkbox]),select'),command=commandFor(e,{editable,multiline,singleKeys:prefs.singleKeys&&!t.closest?.('.menu')});
  if(!command)return;e.preventDefault();closePopup(false);run(command);
+}
+// Not every browser turns Shift F10 into a context menu, and macOS never does. Where it does, its own event is skipped once.
+function openItemMenu(e){
+ if(e.target.closest('input,textarea,.menu'))return;
+ if(!e.target.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))){e.preventDefault();keyMenu=true}
+}
+// Another tab of this browser can save at any time. Its version is taken before this tab changes anything, so that neither writes over the other.
+// This tab stays in the workspace that is open here. Changes that could not be saved here are kept instead.
+function sync(){
+ if(loadError||moved||!save.ok)return false;
+ const text=read(KEYS.state),notes=read(KEYS.session),newState=text&&text!==known[KEYS.state],newSession=notes&&notes!==known[KEYS.session];
+ if(newState)try{
+  const here=ctx.space().id,next=validate(JSON.parse(text)),at=next.workspaces.findIndex(w=>w.id===here);state=next;known[KEYS.state]=text;
+  if(at>=0){state.selected=at;for(const change of waiting.values())try{change()}catch{}}else if(!ui.setup)resetUi();if(ui.setup)showSetup(false)}catch{return false}
+ // Notices carry Undo, so both tabs hold the same ones. The windows of the open workspace stay as they are here.
+ if(newSession&&!ui.setup){
+  const here=ctx.space().id,mine=session.layouts[here];session=readSession(notes);known[KEYS.session]=notes;if(mine)session.layouts[here]=mine;
+  for(const x of $('toast').querySelectorAll('[data-stays]'))if(!session.notices.some(n=>n.id===x.dataset.notice))hideToast(x);
+  const newest=session.notices.find(n=>n.undo);if(newest&&!$('toast').querySelector(`[data-notice="${CSS.escape(newest.id)}"]`))showToast(newest)}
+ return Boolean(newState||newSession);
 }
 async function boot(){
  applyPrefs();buildChrome();
@@ -392,13 +439,14 @@ async function boot(){
  if(!loadError&&!ui.setup)persist();renderStatus();refresh();tooltips();
  const waiting=session.notices.find(n=>n.undo);if(waiting&&!ui.setup)showToast(waiting);
  document.addEventListener('keydown',keyboard);
+ for(const type of['keydown','pointerdown'])addEventListener(type,()=>{keyMenu=false},true);
+ addEventListener('contextmenu',e=>{if(keyMenu&&e.isTrusted){keyMenu=false;e.preventDefault();e.stopPropagation()}},true);
  const tick=()=>{renderBar();setTimeout(tick,60_000-Date.now()%60_000)};setTimeout(tick,60_000-Date.now()%60_000);
  new ResizeObserver(()=>{for(const w of layout().windows){const f=frames.get(w.app);if(f&&!f.el.hidden){const r=wm.rectOf(w,stage());position(f.el,r);if(!ctx.phone)drawBody(w.app,r.w)}}}).observe($('stage'));
  media.phone.addEventListener('change',()=>{if(!ctx.phone&&layout().view==='more')session.layouts[ctx.space().id]=wm.show(layout(),'home');closePopup(false);refresh()});
  for(const k of ['dark','opaque','reduced'])media[k].addEventListener('change',()=>{applyPrefs();refresh()});
- addEventListener('pagehide',()=>{if(saveTimer)persist()});document.addEventListener('visibilitychange',()=>{if(document.hidden&&saveTimer)persist()});
- // Another tab saved. Take its version so that this tab does not write over it.
- addEventListener('storage',e=>{if(e.key===KEYS.state&&e.newValue&&!loadError){try{state=validate(JSON.parse(e.newValue));if(ui.setup)showSetup(false);clearTimeout(saveTimer);saveTimer=0;refresh()}catch{}}if(e.key===KEYS.prefs){prefs=readPrefs(e.newValue,null);applyPrefs();refresh()}});
+ addEventListener('pagehide',()=>{if(saveTimer)flush()});document.addEventListener('visibilitychange',()=>{if(document.hidden&&saveTimer)flush()});
+ addEventListener('storage',e=>{if([KEYS.state,KEYS.session].includes(e.key)&&sync())refresh();if(e.key===KEYS.prefs){prefs=readPrefs(e.newValue,null);applyPrefs();refresh()}});
  root.dataset.ready='true';
 }
 // Without a verified core there are no policies, so nothing opens.
