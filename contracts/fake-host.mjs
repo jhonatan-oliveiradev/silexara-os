@@ -1,25 +1,40 @@
 // In-memory contract fake. It has no IO, no native effects and no approval broker.
 import {parseRequest,PROTOCOL,HostError,identifier} from './protocol.mjs';
 import {importPreview,MAX_BACKUP_BYTES} from './import-preview.mjs';
-const SUPPORTED=Object.freeze(['info','workspaceList','stateRead','stateCommit','draftMission']);
+import {exportPortable,importPortable,parseLocalState} from './portable-state.mjs';
+const SUPPORTED=Object.freeze(['info','workspaceList','stateRead','stateExport','stateCommit','draftMission']);
 const LOCAL_DRAFT_CAPS=new Set(['workspace.notes.read','workspace.tasks.read']);
 const fail=(code,message)=>{throw new HostError(code,message)};
 const fits=s=>new TextEncoder().encode(JSON.stringify(s)).byteLength<=MAX_BACKUP_BYTES;
 const copy=s=>structuredClone(s);
 const missionStatuses=['draft','reviewed-local','queued-local'];
 const _id=()=>globalThis.crypto.randomUUID();
-export function makeOfflineHost({archive,core}){
+export function makeOfflineHost({archive,portableArchive,core,store}){
  if(!core||typeof core.valid_workspace!=='function'||typeof core.mission_next!=='function'||core.valid_workspace(0,1)!==1||core.valid_workspace(0,0)!==0||core.valid_workspace(64,65)!==0||core.mission_next(0,0)!==1||core.mission_next(1,1)!==2||core.mission_next(0,1)!==255||typeof core.task_next!=='function'||core.task_next(0,1)!==1||core.task_next(2,0)!==0||core.task_next(3,1)!==255)fail('UNAVAILABLE','Blood task policy unavailable.');
- let {state}=importPreview(archive),undo=[];if(!fits(state))fail('INVALID_INPUT','Migrated state exceeds size limit.');
+ if(archive!==undefined&&portableArchive!==undefined)fail('INVALID_INPUT','Provide at most one initial archive.');
+ let state,undo=[];
+ const hasArchive=archive!==undefined||portableArchive!==undefined;
+ const initial=()=>portableArchive===undefined?importPreview(archive).state:importPortable(portableArchive);
+ if(store){
+  if(['load','initialize','commit'].some(k=>typeof store[k]!=='function'))fail('UNAVAILABLE','Invalid local state store.');
+  const existing=store.load();
+  if(existing){if(hasArchive)fail('CONFLICT','Existing local state cannot be overwritten by an archive.');state=parseLocalState(JSON.stringify(existing));}
+  else {if(!hasArchive)fail('INVALID_INPUT','An initial archive is required.');state=initial();if(!store.initialize(state))fail('CONFLICT','Local state already initialized.');}
+ }else {if(!hasArchive)fail('INVALID_INPUT','An initial archive is required.');state=initial();}
+ if(!fits(state))fail('INVALID_INPUT','Migrated state exceeds size limit.');
+ function refresh(){if(!store)return;const next=store.load();if(!next)fail('UNAVAILABLE','Local state record missing.');const validated=parseLocalState(JSON.stringify(next));if(validated.revision<state.revision)fail('UNAVAILABLE','Local state revision moved backwards.');if(validated.revision!==state.revision){state=validated;undo=[];}}
+
  const snapshot=()=>copy(state);
  const makeId=s=>{const used=new Set([...undo.flatMap(u=>[u.id,u.task?.id??u.mission?.id]),...s.agents.map(a=>a.id),...s.workspaces.flatMap(w=>[w.id,...w.notes.map(n=>n.id),...w.tasks.map(t=>t.id),...w.missions.map(m=>m.id)])]);let v=_id();if(!identifier(v)||used.has(v))fail('UNAVAILABLE','Could not allocate ID.');return v};
- function write(p,apply){if(p.expectedRevision!==state.revision)fail('CONFLICT','State revision changed.');if(state.revision===Number.MAX_SAFE_INTEGER)fail('UNAVAILABLE','Revision limit reached.');const next=snapshot(),w=next.workspaces.find(x=>x.id===p.workspaceId);if(!w)fail('NOT_AUTHORIZED','Workspace not available.');const nextUndo=copy(undo);const r=apply(w,next,nextUndo);next.revision++;if(!fits(next))fail('INVALID_INPUT','State exceeds size limit.');state=next;undo=nextUndo;return {...r,revision:next.revision}}
+ function write(p,apply){if(p.expectedRevision!==state.revision)fail('CONFLICT','State revision changed.');if(state.revision===Number.MAX_SAFE_INTEGER)fail('UNAVAILABLE','Revision limit reached.');const next=snapshot(),w=next.workspaces.find(x=>x.id===p.workspaceId);if(!w)fail('NOT_AUTHORIZED','Workspace not available.');const nextUndo=copy(undo);const r=apply(w,next,nextUndo);next.revision++;if(!fits(next))fail('INVALID_INPUT','State exceeds size limit.');if(store&&!store.commit(state.revision,next))fail('CONFLICT','State revision changed during write.');state=next;undo=nextUndo;return {...r,revision:next.revision}}
  function dispatch(r){const p=r.params;
   if(!SUPPORTED.includes(r.method))fail('UNSUPPORTED','Native operation not available in offline fake.');
+  if(r.method!=='info')refresh();
   switch(r.method){
-   case'info':return {protocol:{...PROTOCOL},mode:'offline-fake',supportedMethods:[...SUPPORTED],nativeExecution:false};
+   case'info':return {protocol:{...PROTOCOL},mode:store?'offline-lab-store':'offline-fake',supportedMethods:[...SUPPORTED],nativeExecution:false};
    case'workspaceList':return state.workspaces.map(w=>({id:w.id,title:w.title}));
    case'stateRead':return snapshot();
+   case'stateExport':return {archive:exportPortable(state)};
    case'stateCommit':return write(p,(w,s,history)=>{const change=p.change;switch(change.kind){
     case'workspace.create':{if(core.valid_workspace(s.workspaces.length,s.workspaces.length+1)!==1)fail('INVALID_INPUT','Workspace limit reached.');const workspaceId=makeId(s);s.workspaces.push({id:workspaceId,title:change.title.trim(),note:'',notes:[],tasks:[],missions:[]});return {workspaceId};}
     case'workspace.rename':w.title=change.title.trim();break;

@@ -36,7 +36,7 @@ function mutation(m){if(!m||typeof m!=='object')invalid();switch(m.kind){
  default:invalid('Unknown mutation.');
 }return m}
 const validators=new Map(Object.entries({
- info:empty,workspaceList:empty,stateRead:empty,
+ info:empty,workspaceList:empty,stateRead:empty,stateExport:empty,
  stateCommit:p=>{record(p,['workspaceId','expectedRevision','change']);id(p.workspaceId);integer(p.expectedRevision);mutation(p.change)},
  pickResource:p=>{record(p,['intent']);one(p.intent,['read','write'])},
  launchApp:p=>{record(p,['appId']);id(p.appId)},
