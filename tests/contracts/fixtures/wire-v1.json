@@ -1,0 +1,7 @@
+[
+  {"name":"info", "input":"{\"protocol\":{\"major\":1,\"minor\":0},\"requestId\":\"req-1\",\"method\":\"info\",\"params\":{}}", "method":"info"},
+  {"name":"unsupported major", "input":"{\"protocol\":{\"major\":2,\"minor\":0},\"requestId\":\"req-1\",\"method\":\"info\",\"params\":{}}", "error":"UNSUPPORTED"},
+  {"name":"forged authority", "input":"{\"protocol\":{\"major\":1,\"minor\":0},\"requestId\":\"req-1\",\"method\":\"info\",\"params\":{\"principal\":\"admin\"}}", "error":"INVALID_INPUT"},
+  {"name":"duplicate version", "input":"{\"protocol\":{\"major\":9,\"major\":1,\"minor\":0},\"requestId\":\"req-1\",\"method\":\"info\",\"params\":{}}", "error":"INVALID_INPUT"},
+  {"name":"shell capability", "input":"{\"protocol\":{\"major\":1,\"minor\":0},\"requestId\":\"req-1\",\"method\":\"draftMission\",\"params\":{\"workspaceId\":\"w\",\"expectedRevision\":0,\"title\":\"test\",\"adapterId\":\"local\",\"capabilities\":[\"shell.execute\"]}}", "error":"INVALID_INPUT"}
+]
