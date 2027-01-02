@@ -37,7 +37,6 @@ Design System v0.4 replaces the single page of 0.2 with a desktop: menu bar, doc
 ## Known limits
 - Missions cannot be renamed, and registered agents cannot be renamed or removed. The design has no screen for them.
 - A deleted task or mission stays in this browser until its notice is dismissed or pushed out by 20 newer ones.
-- On a phone, a notice covers the top of the screen, and one with Undo stays there until it is used or dismissed. That is how it is drawn.
 - Two tabs follow each other, but the last save wins if both are edited at the same moment.
 - Not tested with a screen reader, nor in Firefox or Safari.
 - The interface is in English, as in 0.2 and in the design.

@@ -52,3 +52,6 @@ Left: the Figma screen. Right: `SILEXARA-OS-0.3.html` in Chromium, drawn by `scr
 
 ## Phone, item menus and first use
 ![Phone workspace menu, task menu and first use: Figma on the left, implementation on the right](assets/comparison-0.3/phone-new.webp)
+
+## Phone, Undo notice
+![Task deleted in Figma, then in the implementation, then a discarded mission in the implementation](assets/comparison-0.3/phone-undo.webp)

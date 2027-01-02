@@ -126,7 +126,8 @@ body[data-setup]{grid-template-rows:0 minmax(0,1fr) 0}body[data-setup] :is(.menu
 .nav-item{display:flex;align-items:center;gap:var(--space-12);min-height:40px;padding:0 var(--space-12);border-radius:var(--radius-control);color:var(--muted);font-size:.875rem;line-height:1.25rem;font-weight:500;letter-spacing:0;flex:none}
 .nav-item:hover,.note-item:hover{background:var(--hover)}.nav-item[aria-current],.note-item[aria-current]{background:var(--inset);color:var(--text)}.nav-item[aria-current] .icon-box{color:var(--accent)}
 .nav-label{flex:1}.nav-count{font-size:.75rem;line-height:1rem;font-variant-numeric:tabular-nums}
-.main{flex:1;min-width:0;display:flex;flex-direction:column;gap:var(--space-20);padding:var(--space-24) var(--space-32);overflow:auto}.main>*{flex:none}.main.centered{justify-content:center}
+/* Positioned, so that the hidden labels inside scroll with it and never make the page itself scroll. */
+.main{position:relative;flex:1;min-width:0;display:flex;flex-direction:column;gap:var(--space-20);padding:var(--space-24) var(--space-32);overflow:auto}.main>*{flex:none}.main.centered{justify-content:center}
 .page-header{display:flex;align-items:center;gap:var(--space-12);flex-wrap:wrap}.page-titles{flex:1;min-width:0;display:flex;flex-direction:column;gap:var(--space-4)}.page-header h2{font-size:1.5rem;line-height:2rem;font-weight:600;letter-spacing:-.015em}.page-header p{font-size:.875rem;line-height:1.25rem;color:var(--muted);letter-spacing:0}
 .notice{display:flex;align-items:center;gap:var(--space-12);min-height:44px;padding:var(--space-12) var(--space-16);border-radius:var(--radius-control);background:var(--inset);font-size:.875rem;line-height:1.25rem;letter-spacing:0}.notice .icon-box{color:var(--muted)}
 .alert{display:flex;align-items:center;gap:var(--space-12);flex-wrap:wrap;padding:var(--space-12) var(--space-16);border-radius:var(--radius-control);background:var(--inset)}.alert>.icon-box{color:var(--error)}.alert-text{flex:1 1 240px;display:flex;flex-direction:column;gap:var(--space-4)}
@@ -219,7 +220,10 @@ body[data-setup]{grid-template-rows:0 minmax(0,1fr) 0}body[data-setup] :is(.menu
  .widgets{grid-template-columns:minmax(0,1fr)}.widget{min-height:0}.widget-empty h3{font-size:1rem;line-height:1.5rem}
  #workspaces{padding:0;gap:0}.ws-grid{grid-template-columns:minmax(0,1fr);gap:var(--space-12);padding:var(--space-16)}
  #setup{padding:var(--space-24) var(--space-16)}.setup-titles h1{font-size:2rem;line-height:2.5rem;letter-spacing:-.02em}.setup-page>.field{width:100%}.setup-actions{flex-direction:column}.setup-page .setting-text{flex-basis:120px}
- #toast{top:16px}.more-btn{margin-left:-4px}.task-row .btn{padding-inline:var(--space-12)}
+ /* Notices sit just above the tab bar. While one is open, lists get room to scroll clear of it. */
+ #stage,body:not([data-setup]) #toast{grid-column:1}body:not([data-setup]) #toast{grid-row:2;position:relative;inset:auto;align-self:end;width:auto;margin:var(--space-16)}
+ body:has(#toast .notification:not([inert])):not([data-setup]) :is(.main,#home,#workspaces,#more){padding-bottom:184px;scroll-padding-bottom:184px}
+ .more-btn{margin-left:-4px}.task-row .btn{padding-inline:var(--space-12)}
  #more{padding:0;gap:0}.rows{padding:var(--space-12) var(--space-8)}.row-list{display:flex;flex-direction:column}.rows .divider{padding-block:var(--space-12)}.rows .caption{padding:var(--space-4) var(--space-16)}
  .window-content{border-radius:0}.window{inset:0!important;width:auto!important;height:auto!important;border:0;border-radius:0;box-shadow:none!important}
  .title-bar{min-height:56px;padding:0 var(--space-8) 0 var(--space-4);touch-action:auto;background:var(--canvas)}.title-bar h1{font-size:1rem;line-height:1.5rem;font-weight:600}.title-bar h1:first-child{padding-left:var(--space-12)}

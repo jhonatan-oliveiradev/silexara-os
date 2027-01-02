@@ -45,7 +45,7 @@ Icons are original SVGs (`web/icons.mjs`), 24 unit view box, 1.6 px stroke, MIT 
 | --- | --- |
 | 1024 px and up | Full desktop. Windows can sit side by side. |
 | 768 to 1023 px | Home in two columns, sidebars of 200 px, windows one over the other. |
-| Below 768 px | One app at a time, tab bar instead of dock, dialogs at the bottom, item menus as a bottom sheet. A dialog with a text field stays at the top, clear of the keyboard. |
+| Below 768 px | One app at a time, tab bar instead of dock, dialogs at the bottom, item menus as a bottom sheet. A dialog with a text field stays at the top, clear of the keyboard. Notices sit 16 px above the tab bar, and lists scroll clear of them. |
 
 An app shows its sidebar only when it has places to choose from and its window is at least 704 px wide.
 
