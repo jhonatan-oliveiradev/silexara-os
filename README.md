@@ -40,11 +40,12 @@ Download [the offline preview](SILEXARA-OS-0.3.html) (use GitHub Raw / download)
 | System | Preview 0.3 |
 |---|---|
 | Desktop | Menu bar, dock, windows that move, resize, snap, maximize and minimize; layout kept per workspace |
-| Workspace | Create and switch workspace; local state persists |
-| Task state | To do → in progress → done; Blood verifies transitions |
+| Workspace | Create, rename, switch and delete workspaces; local state persists |
+| First use | Name a workspace and choose comfort, or restore a backup |
+| Task state | To do → in progress → done; Blood verifies transitions. Rename, delete and undo |
 | Notes | Scratchpad and a list of Markdown notes, with preview and export |
 | Launcher | Apps, commands and workspaces by keyboard |
-| Agents | Register optional provider locally; scope and review mission then queue without execution |
+| Agents | Register optional provider locally; scope and review mission then queue without execution, or discard it and undo |
 | Settings | Light and dark, reduced transparency and motion, shortcuts, verified JSON import/export, no external communication |
 | Files, Orla | Concepts only, labelled as such |
 

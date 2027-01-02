@@ -1,4 +1,4 @@
-# ADR-003: desktop shell, windows and state version 2
+# ADR-003: desktop shell, windows, deletion and state version 2
 Date: 2027-01-02. Status: implemented in the 0.3 preview, waiting for review.
 
 ## Context
@@ -12,6 +12,10 @@ Design System v0.4 replaces the single page of 0.2 with a desktop: menu bar, doc
 5. **State version 2 adds a list of notes.** The single note of 0.2 remains as the Scratchpad. Version 1 data and backups are migrated. The 0.2 storage key is left as it was, so 0.2 still opens with its own data.
 6. **Unreadable data is never written over** without a copy in `silexara:state:recovery`. Import validates first, then asks.
 7. **Files and Orla stay concepts.** They open a labelled explanation instead of the sample content drawn in Figma.
+8. **Tasks and missions go at once, and can come back.** No question is asked. A notice with Undo stays until it is used or dismissed, and Ctrl Z takes the newest first. What was deleted travels with that notice, outside the backup, so Undo also works after a reload and from another workspace. Dismissing the notice erases it for good. Only the newest Undo is on screen, and earlier ones wait under the bell, up to 20 notices.
+9. **A workspace always asks, offers a backup, and has no Undo.** The next one opens if it was the current one. The only workspace cannot be deleted, and the menu says why.
+10. **First use appears only when this browser has no data**, from 0.2 or 0.3. No workspace is written before its last step. Theme and comfort apply at once, as the screen says. Restoring a backup there needs no confirmation, because nothing is replaced.
+11. **There is no lock screen.** Figma has it as a concept. Without a password and encryption it would only look safe.
 
 ## Where the code differs from Figma, on purpose
 | Figma | Code | Reason |
@@ -25,11 +29,15 @@ Design System v0.4 replaces the single page of 0.2 with a desktop: menu bar, doc
 | Files and Orla with sample content | Labelled concept | Decision 7 |
 | Long task titles are cut | They wrap | The full text must be readable |
 | "Good morning" at 12:24, three open tasks | "Good afternoon", four | Both come from the real clock and data |
+| "Its 5 open tasks" when deleting a workspace | Counts every task, done ones too | All of them are removed |
+| Task titles in two lines at most | No limit | Same reason as above |
+| One workspace notice | Also says where a task went back, if its workspace is not open | Otherwise Undo would look like nothing |
 | Keyboard page with seven shortcuts | All shortcuts, and a switch for single keys | WCAG 2.1.4 |
 
 ## Known limits
-- Tasks cannot be renamed or deleted, workspaces cannot be renamed or deleted, and a mission cannot be discarded. 0.2 had the same limits and the design has no screen for them.
-- Lock screen and first use are not designed, so they are not here.
+- Missions cannot be renamed, and registered agents cannot be renamed or removed. The design has no screen for them.
+- A deleted task or mission stays in this browser until its notice is dismissed or pushed out by 20 newer ones.
+- On a phone, a notice covers the top of the screen, and one with Undo stays there until it is used or dismissed. That is how it is drawn.
 - Two tabs follow each other, but the last save wins if both are edited at the same moment.
 - Not tested with a screen reader, nor in Firefox or Safari.
 - The interface is in English, as in 0.2 and in the design.

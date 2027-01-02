@@ -16,7 +16,7 @@ export function view(ctx,{narrow}){
  const form=h('form',{class:'inline-form',novalidate:true,onSubmit:add},
   field({label:'Task title',hideLabel:true,key:'task-title',name:'title',maxlength:120,placeholder:'What do you want to accomplish?',value:ctx.ui.draftTask,error:ctx.ui.taskError,onInput:e=>{ctx.ui.draftTask=e.target.value}}),
   button({label:'Add task',kind:'primary',type:'submit',key:'task-add'}));
- const list=rows.length?arrowKeys(h('ul',{class:'task-list','aria-label':filter.title},rows.map(t=>taskRow(t,{key:'task:'+t.id,onStep:()=>step(ctx,t)}))),'.btn'):
+ const list=rows.length?arrowKeys(h('ul',{class:'task-list','aria-label':filter.title},rows.map(t=>taskRow(t,{key:'task:'+t.id,onStep:()=>step(ctx,t),more:{onMenu:b=>ctx.run('task-menu:'+t.id,b),onRename:()=>ctx.run('rename-task:'+t.id),onDelete:()=>ctx.run('delete-task:'+t.id)}}))),'.btn'):
   n.total?statePanel({icon:filter.icon,title:`Nothing in ${filter.title.toLowerCase()}`,body:'Change the filter to see other tasks.',actions:[button({label:'Show all tasks',key:'show-all',onClick:()=>choose('all')})]}):
   statePanel({icon:'tasks',title:`No tasks in ${space.title}`,body:ctx.prefs.singleKeys&&!ctx.phone?'Add the first one above, or press N.':'Add the first one above.'});
  return{

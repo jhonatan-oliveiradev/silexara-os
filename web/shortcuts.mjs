@@ -6,6 +6,7 @@ export const SHORTCUTS=[
  {group:'Everywhere',label:'Switch to workspace 1 to 9',keys:['Ctrl','1–9']},
  {group:'Everywhere',label:'New workspace',keys:['Alt','Shift','N']},
  {group:'Everywhere',label:'New task',keys:['N'],single:true},
+ {group:'Everywhere',label:'Undo the last deleted task or mission',keys:['Ctrl','Z']},
  {group:'Everywhere',label:'Close or go back',keys:['Esc']},
  {group:'Windows',label:'Next window',keys:['F6']},
  {group:'Windows',label:'Place on the left or right',keys:['Alt','Shift','Left / Right']},
@@ -14,13 +15,17 @@ export const SHORTCUTS=[
  {group:'Windows',label:'Close window',keys:['Alt','Shift','W']},
  {group:'In lists',label:'Move',keys:['Up','Down']},
  {group:'In lists',label:'Open or run next step',keys:['Enter']},
- {group:'In lists',label:'Delete the selected note',keys:['Delete']},
+ {group:'In lists',label:'Rename the task or workspace',keys:['F2']},
+ {group:'In lists',label:'Delete the selected item',keys:['Delete']},
+ {group:'In lists',label:'Open the item menu',keys:['Shift','F10']},
  {group:'Windows',label:'Open window menu',keys:['Shift','F10']},
 ];
 // where = { editable, multiline, singleKeys }
 export function commandFor(e,where={}){
  const mod=e.ctrlKey||e.metaKey,key=e.key??'',code=e.code??'';
  if(mod&&!e.altKey&&!e.shiftKey&&key.toLowerCase()==='k')return'launcher';
+ // Text fields keep their own undo.
+ if(mod&&!e.altKey&&!e.shiftKey&&!e.repeat&&!where.editable&&key.toLowerCase()==='z')return'undo';
  if(e.ctrlKey&&!e.altKey&&!e.shiftKey&&!e.metaKey&&key==='ArrowUp'&&!where.multiline)return'workspaces';
  if(mod&&!e.altKey&&!e.shiftKey&&/^Digit[1-9]$/.test(code))return'workspace:'+(Number(code.at(-1))-1);
  if(key==='F6'&&!mod&&!e.altKey)return e.shiftKey?'previous-window':'next-window';

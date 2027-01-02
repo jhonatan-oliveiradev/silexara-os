@@ -3,10 +3,14 @@ import {badge,button,keycap,navItem,pageHeader,segmented,settingGroup,settingRow
 import {SHORTCUTS} from '../shortcuts.mjs';
 export const info={id:'settings',title:'Settings',icon:'settings',detail:'Theme, comfort, data'};
 export const SECTIONS=[{id:'appearance',label:'Appearance',icon:'contrast',detail:'Theme, comfort'},{id:'keyboard',label:'Keyboard',icon:'keyboard',detail:'All shortcuts'},{id:'data',label:'Data and privacy',icon:'shield',detail:'Backup and storage'},{id:'about',label:'About',icon:'info',detail:'Version'}];
+const theme=ctx=>settingRow('Theme','Light or dark, with the same hierarchy.',segmented({label:'Theme',key:'theme',value:ctx.effective.theme,options:[{value:'light',label:'Light'},{value:'dark',label:'Dark'}],onChange:theme=>ctx.prefer({theme})}));
+const comfort=ctx=>[settingRow('Reduce transparency','Glass surfaces become solid.',toggle({label:'Reduce transparency',key:'transparency',on:ctx.effective.opaque,onChange:transparency=>ctx.prefer({transparency})})),settingRow('Reduce motion','Movement becomes a short fade.',toggle({label:'Reduce motion',key:'motion',on:ctx.effective.reduced,onChange:motion=>ctx.prefer({motion})}))];
+// First use shows the same three rows.
+export const firstChoices=ctx=>settingGroup(null,theme(ctx),...comfort(ctx));
 const pages={
- appearance(ctx){const on=ctx.effective;return[pageHeader('Appearance','Changes apply at once.'),
-  settingGroup('Look',settingRow('Theme','Light or dark, with the same hierarchy.',segmented({label:'Theme',key:'theme',value:on.theme,options:[{value:'light',label:'Light'},{value:'dark',label:'Dark'}],onChange:theme=>ctx.prefer({theme})})),settingRow('Accent','One accent, used for the main action and focus.',h('span',{class:'accent-sample'},h('span',{class:'swatch'}),'Ember'))),
-  settingGroup('Comfort',settingRow('Reduce transparency','Glass surfaces become solid.',toggle({label:'Reduce transparency',key:'transparency',on:on.opaque,onChange:transparency=>ctx.prefer({transparency})})),settingRow('Reduce motion','Movement becomes a short fade.',toggle({label:'Reduce motion',key:'motion',on:on.reduced,onChange:motion=>ctx.prefer({motion})})))]},
+ appearance(ctx){return[pageHeader('Appearance','Changes apply at once.'),
+  settingGroup('Look',theme(ctx),settingRow('Accent','One accent, used for the main action and focus.',h('span',{class:'accent-sample'},h('span',{class:'swatch'}),'Ember'))),
+  settingGroup('Comfort',...comfort(ctx))]},
  keyboard(ctx){const groups=[...new Set(SHORTCUTS.map(s=>s.group))];return[pageHeader('Keyboard','Everything works without a pointer.'),
   settingGroup('Typing',settingRow('Single-key shortcuts','N opens a new task when you are not typing.',toggle({label:'Single-key shortcuts',key:'single-keys',on:ctx.prefs.singleKeys,onChange:singleKeys=>ctx.prefer({singleKeys})}))),
   ...groups.map(g=>settingGroup(g,...SHORTCUTS.filter(s=>s.group===g).map(s=>h('div',{class:'key-row'},h('span',{class:'strong'},s.label),h('span',{class:'keys'},s.keys.map(keycap))))))]},

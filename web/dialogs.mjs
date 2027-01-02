@@ -9,7 +9,7 @@ function present(dialog,{duration='quick',returnTo}={}){
  const close=()=>{if(closing)return;closing=true;dialog.dataset.closing='';
   // The dialog stays painted while it fades, but it no longer blocks the page or takes input.
   dialog.close();dialog.inert=true;dialog.show();fade(dialog,false).then(()=>dialog.remove());
-  if(opener?.isConnected)opener.focus({preventScroll:true})};
+  if(typeof returnTo==='function')returnTo();else if(opener?.isConnected)opener.focus({preventScroll:true})};
  dialog.addEventListener('cancel',e=>{e.preventDefault();close()});
  dialog.addEventListener('pointerdown',e=>{if(e.target===dialog)dialog.dataset.press='1'});
  dialog.addEventListener('click',e=>{if(e.target===dialog&&dialog.dataset.press)close();delete dialog.dataset.press});
@@ -26,7 +26,7 @@ export function ask({title,body,build,confirm,cancel='Cancel',danger,icon:name,o
  const dialog=h('dialog',{class:'dialog','aria-labelledby':id+'-t','aria-describedby':id+'-b',role:danger?'alertdialog':null},form);
  form.addEventListener('submit',e=>{e.preventDefault();const error=onConfirm(form);if(error){draw(error);form.querySelector(`[data-key="${error.key}"]`)?.focus();return}close()});
  const close=present(dialog,{duration,returnTo});
- (form.querySelector('.control')??form.querySelector('.btn'))?.focus();
+ const control=form.querySelector('.control'),start=control??form.querySelector('.dialog-actions .btn');start.focus();if(control?.value)control.select?.();
  return close;
 }
 
@@ -64,9 +64,16 @@ function popup(node,anchor){
  openPopup={node,anchor,outside};addEventListener('pointerdown',outside,true);
 }
 export const popupOpenFor=anchor=>Boolean(openPopup&&openPopup.anchor===anchor);
+// `reason` turns an item off and says why. It can still take focus, so that the reason is read.
+const menuRow=close=>i=>i==='-'?divider():h('button',{type:'button',role:i.checked==null?'menuitem':'menuitemradio',class:'menu-item'+(i.danger?' is-danger':''),'aria-checked':i.checked==null?null:String(i.checked),'aria-disabled':i.reason?'true':null,tabindex:'-1',disabled:i.disabled,onClick:()=>{if(i.reason)return;close();i.run()}},icon(i.icon,16),h('span',{class:'menu-label'},i.label),(i.reason||i.hint)&&h('span',{class:'menu-hint'},i.reason||i.hint));
+// On a phone the same items come up from the bottom, with the name of the item they act on.
+export function sheet({title,items}){
+ const list=arrowKeys(h('div',{role:'menu','aria-label':title},items.filter(i=>i!=='-').map(i=>menuRow(()=>close())({...i,hint:null}))),'.menu-item');
+ const close=present(h('dialog',{class:'dialog dialog-sheet','aria-label':`Actions for ${title}`},h('div',{class:'menu is-sheet'},h('p',{class:'sheet-title'},title),list)));
+ list.querySelector('.menu-item')?.focus();
+}
 export function menu({label,items,anchor,x,y}){
- const row=i=>i==='-'?divider():h('button',{type:'button',role:i.checked==null?'menuitem':'menuitemradio',class:'menu-item'+(i.danger?' is-danger':''),'aria-checked':i.checked==null?null:String(i.checked),tabindex:'-1',disabled:i.disabled,onClick:()=>{closePopup();i.run()}},icon(i.icon,16),h('span',{class:'menu-label'},i.label),i.hint&&h('span',{class:'menu-hint'},i.hint));
- const node=arrowKeys(h('div',{class:'menu',role:'menu','aria-label':label},items.map(row)),'.menu-item');
+ const row=menuRow(closePopup),node=arrowKeys(h('div',{class:'menu',role:'menu','aria-label':label},items.map(row)),'.menu-item');
  popup(node,anchor);
  const box=node.getBoundingClientRect();node.style.left=Math.max(8,Math.min(x,innerWidth-box.width-8))+'px';node.style.top=Math.max(8,Math.min(y,innerHeight-box.height-8))+'px';
  node.addEventListener('keydown',e=>{if(e.key==='Tab'){e.preventDefault();closePopup()}});
@@ -74,7 +81,7 @@ export function menu({label,items,anchor,x,y}){
 }
 export function noticeCard(n,{now,onDismiss,onAction}){
  const fresh=now.getTime()-n.at<6e4;
- return h('div',{class:'notification tone-'+n.tone},h('div',{class:'notification-row'},icon(n.tone),h('div',{class:'notification-text'},h('p',{class:'strong'},n.title),h('p',{class:'muted'},n.body)),h('span',{class:'caption'},fresh?'Now':clock(new Date(n.at)))),h('div',{class:'notification-actions'},button({label:'Dismiss',kind:'ghost',key:'dismiss:'+n.id,name:`Dismiss: ${n.title}`,onClick:onDismiss}),n.action&&button({label:n.action.label,key:'notice:'+n.id,onClick:onAction})));
+ return h('div',{class:'notification tone-'+n.tone},h('div',{class:'notification-row'},icon(n.tone),h('div',{class:'notification-text'},h('p',{class:'strong'},n.title),h('p',{class:'muted'},n.body)),h('span',{class:'caption'},fresh?'Now':clock(new Date(n.at)))),h('div',{class:'notification-actions'},button({label:'Dismiss',kind:'ghost',key:'dismiss:'+n.id,name:`Dismiss: ${n.title}`,onClick:onDismiss}),n.action&&button({label:n.action.label,icon:n.undo&&'undo',key:'notice:'+n.id,name:n.undo?`Undo: ${n.title}`:null,onClick:onAction})));
 }
 export function notices({list,anchor,now,onDismiss,onAction,onClear}){
  const node=h('div',{class:'notices',role:'dialog','aria-label':'Notifications',tabindex:'-1'}),draw=items=>node.replaceChildren(...(items.length?[...items.map(n=>noticeCard(n,{now,onDismiss:()=>{draw(onDismiss(n.id));node.focus()},onAction:()=>{closePopup(false);onAction(n)}})),items.length>1&&h('div',{class:'notices-clear'},button({label:'Dismiss all',onClick:()=>{draw(onClear());node.focus()}}))].filter(Boolean):[h('div',{class:'notification'},h('div',{class:'notification-row'},icon('bell'),h('div',{class:'notification-text'},h('p',{class:'strong'},'Nothing new'),h('p',{class:'muted'},'Backups, reviews and problems show up here.'))))]));

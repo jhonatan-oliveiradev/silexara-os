@@ -1,14 +1,15 @@
-import {fresh,validate,newWorkspace,changeWorkspace,createMission,reviewMission,registerAgent,setMissionScope,createNote,deleteNote,noteTitle} from './state.mjs';
+import {fresh,validate,newWorkspace,changeWorkspace,createMission,reviewMission,registerAgent,setMissionScope,createNote,deleteNote,noteTitle,renameTask,deleteTask,renameWorkspace,deleteWorkspace,discardMission,restore} from './state.mjs';
 import * as wm from './windows.mjs';
 import {KEYS,addNotice,readPrefs,readSession,resolvePrefs} from './session.mjs';
 import {commandFor} from './shortcuts.mjs';
 import {symbol} from './icons.mjs';
 import {h,icon,swap,focusKey,arrowKeys} from './dom.mjs';
 import {badge,button,checkbox,divider,field,iconButton,select,toggle} from './components.mjs';
-import {ask,closePopup,launcher,menu,noticeCard,notices,popupOpenFor} from './dialogs.mjs';
+import {ask,closePopup,launcher,menu,noticeCard,notices,popupOpenFor,sheet} from './dialogs.mjs';
 import {appear,play,towards,vanish} from './motion.mjs';
-import {clock} from './format.mjs';
+import {clock,plural} from './format.mjs';
 import {SCOPES,noteList} from './apps/shared.mjs';
+import * as setup from './apps/setup.mjs';
 import * as home from './apps/home.mjs';
 import * as workspaces from './apps/workspaces.mjs';
 import * as tasks from './apps/tasks.mjs';
@@ -25,13 +26,13 @@ const media=Object.fromEntries(Object.entries({dark:'(prefers-color-scheme: dark
 const read=key=>{try{return localStorage.getItem(key)}catch{return null}};
 let core,state=fresh(),session={layouts:{},notices:[]},prefs=readPrefs(read(KEYS.prefs),read(KEYS.legacyTheme)),loadError=null,save={ok:true},saveTimer=0,toastTimer=0;
 const frames=new Map();
-const ui={filter:'all',draftTask:'',taskError:null,note:null,editing:null,section:null};
+const ui={filter:'all',draftTask:'',taskError:null,note:null,editing:null,section:null,setup:null};
 
 // ---- Context given to every app -------------------------------------------------------------
 const ctx={
  ui,get state(){return state},get core(){return core},get prefs(){return prefs},get save(){return save},get loadError(){return loadError},
  get phone(){return media.phone.matches},get effective(){return resolvePrefs(prefs,systemPrefs())},
- space:()=>state.workspaces[state.selected],now:()=>new Date(),run:command=>run(command),refresh:()=>refresh(),say:text=>{$('live').textContent='';requestAnimationFrame(()=>{$('live').textContent=text})},
+ space:()=>state.workspaces[state.selected],now:()=>new Date(),run:(command,arg)=>run(command,arg),refresh:()=>refresh(),say:text=>{$('live').textContent='';requestAnimationFrame(()=>{$('live').textContent=text})},
  set(change){Object.assign(ui,change);refresh()},
  focus:key=>focusKey($('stage'),key),
  // Structural changes: save at once and draw again.
@@ -50,7 +51,7 @@ function persist(){
  save={ok};renderStatus();refresh();
  if(!ok)notify({tone:'error',title:'Changes are not saved',body:'Storage on this device is unavailable. Export a backup to keep your work.',action:{label:'Export backup',command:'export-backup'}});
 }
-const saveSession=()=>store(KEYS.session,session);
+const saveSession=()=>ui.setup||store(KEYS.session,session);
 function download(text,name,type){const url=URL.createObjectURL(new Blob([text],{type})),a=h('a',{href:url,download:name});a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 
 // ---- Layout -----------------------------------------------------------------------------------
@@ -157,19 +158,34 @@ function renderBar(){
  $('ws-name').textContent=ctx.space().title;const now=ctx.now(),time=$('clock');time.textContent=clock(now);time.dateTime=clock(now);
  const unread=session.notices.filter(n=>!n.read).length;$('bell').toggleAttribute('data-unread',unread>0);$('bell').setAttribute('aria-label',unread?`Notifications, ${unread} unread`:'Notifications');
 }
-function refresh(){renderBar();renderShell(null)}
+function refresh(){if(ui.setup){document.body.dataset.setup=ui.setup.step;swap($('setup'),setup.view(ctx));document.title='Welcome — SILEXARA OS';return}renderBar();renderShell(null)}
+function showSetup(on){
+ ui.setup=on?{step:0,name:'Personal',error:null}:null;if(!on)delete document.body.dataset.setup;$('setup').hidden=!on;$('home').hidden=on;if(!on)$('setup').replaceChildren();
+}
+// Leaves first use with the given data, and only now writes it.
+function openFirst(next){state=next;session={layouts:{},notices:[]};$('toast').replaceChildren();showSetup(false);persist();saveSession();renderStatus();refresh();appear($('home'),'slow');$('stage').focus({preventScroll:true})}
 
 // ---- Notices ---------------------------------------------------------------------------------
 function notify(n){
- const item={...n,id:crypto.randomUUID(),at:ctx.now().getTime(),read:false};session.notices=addNotice(session.notices,item);saveSession();renderBar();ctx.say(`${n.title}. ${n.body}`);
- clearTimeout(toastTimer);const hide=()=>{clearTimeout(toastTimer);const node=$('toast').firstElementChild;if(node&&!node.inert){node.inert=true;vanish(node).then(()=>{if(node.inert)node.remove()})}},drop=()=>{hide();session.notices=session.notices.filter(x=>x.id!==item.id);saveSession();renderBar()};
- const card=noticeCard(item,{now:ctx.now(),onDismiss:()=>{drop();focusCurrent()},onAction:()=>{drop();run(item.action.command)}}),arm=()=>{clearTimeout(toastTimer);toastTimer=setTimeout(()=>card.matches(':hover,:focus-within')?arm():hide(),8000)};
- $('toast').replaceChildren(card);appear(card);arm();
+ const id=crypto.randomUUID(),item={...n,id,at:ctx.now().getTime(),read:false,...(n.undo?{action:{label:'Undo',command:'undo:'+id}}:{})};session.notices=addNotice(session.notices,item);saveSession();renderBar();ctx.say(`${n.title}. ${n.body}${n.undo&&!ctx.phone?' Press Control Z to undo.':''}`);showToast(item);
 }
+// One notice that fades on its own, and under it the newest one that offers Undo. That one stays until it is used or dismissed.
+function showToast(item){
+ const stays=Boolean(item.undo||ui.setup),card=noticeCard(item,{now:ctx.now(),onDismiss:()=>{dropNotice(item.id);focusCurrent()},onAction:()=>act(item)});
+ card.dataset.notice=item.id;card.toggleAttribute('data-stays',stays);
+ clearTimeout(toastTimer);for(const old of $('toast').querySelectorAll(stays?'.notification':'.notification:not([data-stays])'))old.remove();
+ $('toast').prepend(card);appear(card);if(stays)return;
+ const arm=()=>{toastTimer=setTimeout(()=>card.matches(':hover,:focus-within')?arm():hideToast(card),8000)};arm();
+}
+function hideToast(card){if(!card||card.inert)return;card.inert=true;vanish(card).then(()=>card.remove())}
+const passing=()=>$('toast').querySelector('.notification:not([data-stays]):not([inert])');
+function dropNotice(id){hideToast([...$('toast').children].find(x=>x.dataset.notice===id));session.notices=session.notices.filter(n=>n.id!==id);saveSession();renderBar();return session.notices}
+// An Undo that fails keeps its notice, so nothing is lost.
+function act(n){if(!n.undo)dropNotice(n.id);run(n.action.command)}
 function toggleNotices(){
  if(popupOpenFor($('bell'))){closePopup();return}
- clearTimeout(toastTimer);$('toast').replaceChildren();
- notices({list:session.notices,anchor:$('bell'),now:ctx.now(),onDismiss:id=>{session.notices=session.notices.filter(n=>n.id!==id);saveSession();renderBar();return session.notices},onClear:()=>{session.notices=[];saveSession();renderBar();return[]},onAction:n=>{session.notices=session.notices.filter(x=>x.id!==n.id);saveSession();renderBar();run(n.action.command)}});
+ clearTimeout(toastTimer);passing()?.remove();
+ notices({list:session.notices,anchor:$('bell'),now:ctx.now(),onDismiss:dropNotice,onClear:()=>{session.notices=[];$('toast').replaceChildren();saveSession();renderBar();return[]},onAction:act});
  session.notices=session.notices.map(n=>({...n,read:true}));saveSession();renderBar();
 }
 
@@ -178,9 +194,58 @@ const pace=()=>layout().view==='windows'?'quick':'slow';
 function newWorkspaceDialog(){
  if(blocked())return;
  ask({title:'New workspace',body:'It starts empty and stays on this device.',confirm:'Create workspace',duration:pace(),
-  build:(error,old)=>field({label:'Name',key:'ws-name',name:'title',maxlength:120,required:true,value:old?.title,error:error?.message}),
+  build:(error,old)=>field({label:'Name',key:'ws-name',name:'title',maxlength:120,required:true,value:old?.title,error:error?.message,helper:'Up to 120 characters.'}),
   onConfirm(form){const title=form.elements.title.value;if(!title.trim())return{key:'ws-name',message:'Enter a name to create the workspace.'};
    const stay=layout().view==='workspaces';resetUi();if(ctx.act(()=>{newWorkspace(state,title);session.layouts[ctx.space().id]={view:stay?'workspaces':'home',windows:[]};saveSession()}))ctx.say(`${title.trim()} is the current workspace`)}});
+}
+// Tasks and workspaces share this dialog. Focus goes back to the control that opened it, or to the same one in the new drawing.
+function renameDialog({title,body,label,value,confirm,empty,save}){
+ const key=document.activeElement?.dataset.key;
+ ask({title,body,confirm,duration:pace(),returnTo:()=>ctx.focus(key)||focusCurrent(),
+  build:(error,old)=>field({label,key:'rename',name:'title',maxlength:120,required:true,value:old?.title??value,error:error?.message,helper:'Up to 120 characters.'}),
+  onConfirm(form){const next=form.elements.title.value;if(!next.trim())return{key:'rename',message:empty};if(ctx.act(()=>save(next)))ctx.say(`Renamed to ${next.trim()}`)}});
+}
+const taskOf=id=>ctx.space().tasks.find(t=>t.id===id),spaceOf=id=>state.workspaces.find(w=>w.id===id);
+function renameTaskDialog(id){const t=taskOf(id);if(t&&!blocked())renameDialog({title:'Rename task',body:'Only the title changes. Its step stays the same.',label:'Title',value:t.title,confirm:'Save title',empty:'Enter a title to save the task.',save:v=>renameTask(state,id,v)})}
+function renameWorkspaceDialog(id){const w=spaceOf(id);if(w&&!blocked())renameDialog({title:'Rename workspace',body:'Its tasks, notes and missions stay where they are.',label:'Name',value:w.title,confirm:'Save name',empty:'Enter a name to save the workspace.',save:v=>renameWorkspace(state,id,v)})}
+// After a row goes away, focus moves to the one that takes its place.
+const control='[data-key^="task:"],[data-key^="ws:"],[data-key^="discard:"]';
+function nextTo(key){const row=[...$('stage').querySelectorAll('[data-key]')].find(x=>x.dataset.key===key)?.closest('li'),near=row&&[row.nextElementSibling,row.previousElementSibling].map(x=>x?.querySelector(control)).find(Boolean);return near?.dataset.key}
+function remove(key,change,notice){
+ const next=nextTo(key);let undo;if(blocked()||!ctx.act(()=>{undo=change()}))return;
+ notify({tone:'success',undo,...notice});if(!(next&&ctx.focus(next)))focusCurrent();
+}
+const short=title=>title.length>60?title.slice(0,60)+'…':title;
+function removeTask(id){const t=taskOf(id);if(t)remove('task:'+id,()=>deleteTask(state,id),{title:'Task deleted',body:`"${short(t.title)}" left this list.`})}
+function removeMission(id){const m=ctx.space().missions.find(x=>x.id===id);if(m)remove('discard:'+id,()=>discardMission(state,id),{title:'Mission discarded',body:`"${short(m.title)}" was ${['a draft','reviewed','queued'][m.status]}. Nothing had run.`})}
+function undo(id){
+ const n=session.notices.find(x=>x.undo&&(!id||x.id===id));if(!n)return;
+ let space;if(!ctx.act(()=>{space=restore(state,n.undo)}))return;
+ dropNotice(n.id);const{kind,item}=n.undo,what=kind==='tasks'?'Task':'Mission';
+ if(space.id===ctx.space().id&&ctx.focus((kind==='tasks'?'task:':'discard:')+item.id))ctx.say(`${what} restored`);
+ else{notify({tone:'success',title:`${what} restored`,body:`"${short(item.title)}" is back in ${space.title}.`});focusCurrent()}
+}
+function itemMenu(title,anchor,items){
+ if(!anchor||blocked())return;if(popupOpenFor(anchor)){closePopup();return}
+ if(ctx.phone){anchor.focus({preventScroll:true});sheet({title,items});return}
+ const b=anchor.getBoundingClientRect();menu({label:`Actions for ${title}`,anchor,x:b.right-256,y:b.bottom+4,items});
+}
+function taskMenu(id,anchor){const t=taskOf(id);if(t)itemMenu(t.title,anchor,[{label:'Rename',icon:'edit',hint:'F2',run:()=>run('rename-task:'+id)},'-',{label:'Delete',icon:'trash',hint:'Del',danger:true,run:()=>run('delete-task:'+id)}])}
+function workspaceMenu(id,anchor){
+ const w=spaceOf(id);if(w)itemMenu(w.title,anchor,[{label:ctx.phone?`Open ${w.title}`:'Open',icon:'open',hint:'Enter',run:()=>run('workspace:'+state.workspaces.indexOf(w))},{label:'Rename',icon:'edit',hint:'F2',run:()=>run('rename-workspace:'+id)},'-',{label:'Delete',icon:'trash',hint:'Del',danger:true,reason:state.workspaces.length<2?'Only workspace':null,run:()=>run('delete-workspace:'+id)}]);
+}
+function deleteWorkspaceDialog(id){
+ const w=spaceOf(id);if(!w||blocked())return;
+ if(state.workspaces.length<2){notify({tone:'info',title:'This is the only workspace',body:'Create another one before you delete it.'});return}
+ const parts=[w.tasks.length&&plural(w.tasks.length,'task'),w.missions.length&&plural(w.missions.length,'mission'),noteList(w).length&&'all notes'].filter(Boolean),last=parts.pop(),list=parts.length?`${parts.join(', ')} and ${last}`:last,next=nextTo('ws:'+id),from=document.activeElement?.dataset.key,done=h('p',{class:'caption',role:'status'});
+ let gone=false;
+ ask({title:`Delete "${short(w.title)}"?`,body:last?`Its ${list} ${parts.length||/s$/.test(last)?'are':'is'} removed from this device. This cannot be undone.`:'It is empty. This cannot be undone.',confirm:'Delete workspace',cancel:ctx.phone?'Keep':'Keep workspace',danger:true,icon:'trash',duration:pace(),
+  returnTo:()=>ctx.focus(gone?next:from)||focusCurrent(),
+  build:()=>h('div',{class:'dialog-export'},button({label:'Export backup first',icon:'download',onClick:()=>{exportBackup();done.textContent='silexara-backup.json was sent to your downloads.'}}),done),
+  onConfirm(){const current=w===ctx.space(),view=layout().view;
+   if(!ctx.act(()=>{deleteWorkspace(state,id,core);delete session.layouts[id];if(current){resetUi();session.layouts[ctx.space().id]=wm.show(layout(),view)}session.notices=session.notices.filter(n=>n.undo?.space!==id)}))return;
+   gone=true;saveSession();for(const x of $('toast').querySelectorAll('[data-stays]'))if(!session.notices.some(n=>n.id===x.dataset.notice))x.remove();
+   notify({tone:'success',title:'Workspace deleted',body:`${short(w.title)} was removed from this device. ${ctx.space().title} is ${current?'now':'still'} open.`})}});
 }
 function registerDialog(){
  if(blocked())return;
@@ -200,11 +265,11 @@ function draftDialog(){
 }
 function reviewDialog(id){
  const m=ctx.space().missions.find(x=>x.id===id);if(!m||m.status!==0||blocked())return;let scope=m.scope&3;
- const rows=h('div',{class:'scopes'}),short=m.title.length>60?m.title.slice(0,60)+'…':m.title;
+ const rows=h('div',{class:'scopes'});
  const draw=()=>swap(rows,...SCOPES.map(s=>{const allowed=(m.granted&s.bit)>0,on=(scope&s.bit)>0,label=s.bit===1?`Notes in ${ctx.space().title}`:s.label;return h('div',{class:'scope-row'+(on?' is-on':'')+(allowed?'':' is-off')},icon(s.icon),h('div',null,h('p',{class:'strong'},label),h('p',{class:'caption'},!allowed?'Not granted to this agent':on?'Allowed':'Not allowed')),toggle({label,key:'scope-'+s.bit,on,disabled:!allowed,onChange:v=>{scope=v?scope|s.bit:scope&~s.bit;draw()}}))}),
   h('div',{class:'scope-row is-off'},icon('files'),h('div',null,h('p',{class:'strong'},'Files'),h('p',{class:'caption'},'Unavailable')),toggle({label:'Files',key:'scope-files',on:false,disabled:true})));
  draw();
- ask({title:`Review "${short}"`,body:`Check what ${m.provider} could read. Approving the review does not run the mission.`,confirm:'Approve review',cancel:'Keep as draft',duration:pace(),
+ ask({title:`Review "${short(m.title)}"`,body:`Check what ${m.provider} could read. Approving the review does not run the mission.`,confirm:'Approve review',cancel:'Keep as draft',duration:pace(),
   build:error=>[rows,error&&h('div',{class:'helper is-error',role:'alert'},icon('error',16),error.message)].filter(Boolean),
   onConfirm(){if(!scope)return{key:'scope-1',message:'Allow at least one source, or keep it as a draft.'};if(ctx.act(()=>{setMissionScope(state,id,scope,core);reviewMission(state,id,0,core)})){ctx.say('Reviewed. Nothing has run.');ctx.focus('mission:'+id)}}});
 }
@@ -214,11 +279,13 @@ function deleteNoteDialog(id){
   onConfirm(){let next;if(ctx.act(()=>{next=deleteNote(state,id);ui.editing=null;ui.note=ctx.phone?null:next})){ctx.say('Note deleted');setTimeout(()=>{if(!(next&&ctx.focus('note:'+next)))ctx.focus('new-note')||focusCurrent()})}}});
 }
 async function importFile(file){
- const fail=(body)=>notify({tone:'error',title:'Backup not imported',body:body+' Your current data was not changed.',action:{label:'Choose file',command:'import-backup'}});
+ const first=Boolean(ui.setup),fail=body=>notify({tone:'error',title:first?'Backup not restored':'Backup not imported',body:first?(file.size>BACKUP_LIMIT?body:'This file is not a SILEXARA backup.')+' Nothing was changed.':body+' Your current data was not changed.',action:{label:'Choose file',command:'import-backup'}});
  if(!file)return;if(file.size>BACKUP_LIMIT)return fail('The file is over 4 MB.');
  let incoming;try{incoming=validate(JSON.parse(await file.text()))}catch(e){return fail(e instanceof SyntaxError?'The file is not valid JSON.':e.message)}
+ // On first use there is nothing to replace, so there is nothing to confirm.
+ if(ui.setup){openFirst(incoming);notify({tone:'success',title:'Backup restored',body:`${plural(incoming.workspaces.length,'workspace')} from ${short(file.name)}.`});return}
  ask({title:'Replace this workspace data?',body:`The backup has ${incoming.workspaces.length===1?'1 workspace':incoming.workspaces.length+' workspaces'} and replaces every workspace on this device. Export the current data first if you need it.`,confirm:'Replace data',cancel:'Keep current data',danger:true,duration:pace(),
-  onConfirm(){if(!leaveRecovery())return;state=incoming;resetUi();persist();refresh();renderStatus();notify({tone:'success',title:'Backup imported',body:'Every workspace on this device was replaced.'})}});
+  onConfirm(){if(!leaveRecovery())return;state=incoming;resetUi();session.notices=session.notices.filter(n=>!n.undo);$('toast').replaceChildren();saveSession();persist();refresh();renderStatus();notify({tone:'success',title:'Backup imported',body:'Every workspace on this device was replaced.'})}});
 }
 // Keeps a copy of unreadable data before anything is written over it.
 function leaveRecovery(){
@@ -227,6 +294,8 @@ function leaveRecovery(){
  loadError=null;return true;
 }
 const resetUi=()=>Object.assign(ui,{filter:'all',draftTask:'',taskError:null,note:null,editing:null});
+
+function exportBackup(){if(blocked())return false;if(saveTimer)persist();download(JSON.stringify(validate(state),null,2),'silexara-backup.json','application/json');return true}
 
 // ---- Commands --------------------------------------------------------------------------------
 function launcherItems(){
@@ -246,13 +315,15 @@ const COMMANDS={
  workspace(index){const i=Number(index);if(i===state.selected){if(layout().view==='workspaces')run('home');return}if(i>=state.workspaces.length||blocked())return;
   const from=document.activeElement;resetUi();changeWorkspace(state,i,core);const l=layout();if(['workspaces','more'].includes(l.view))session.layouts[ctx.space().id]=wm.show(l,wm.visible(l).length?'windows':'home');persist();saveSession();refresh();ctx.say(`${ctx.space().title} is the current workspace`);if(!from?.isConnected||from.closest('#stage'))focusCurrent()},
  'new-workspace':newWorkspaceDialog,'register-agent':registerDialog,'draft-mission':draftDialog,'review-mission':reviewDialog,'delete-note':deleteNoteDialog,
+ 'task-menu':taskMenu,'rename-task':renameTaskDialog,'delete-task':removeTask,'discard-mission':removeMission,'workspace-menu':workspaceMenu,'rename-workspace':renameWorkspaceDialog,'delete-workspace':deleteWorkspaceDialog,undo,
+ 'finish-setup'(){if(ui.setup)openFirst(fresh(ui.setup.name))},
  'queue-mission'(id){if(ctx.act(()=>reviewMission(state,id,1,core))){notify({tone:'info',title:'Queued on this device',body:'It stays here until an agent is connected. Nothing has run.'});focusCurrent()}},
  'new-task'(){if(blocked())return;setLayout(wm.open(layout(),'tasks'));ctx.focus('task-title')},
  'new-note'(){if(blocked())return;ctx.act(()=>{const n=createNote(state,ctx.now().getTime());ui.note=n.id;ui.editing=n.id});setLayout(wm.open(layout(),'notes'));ctx.focus('note-editor')},
  'edit-note'(id){ctx.set({note:id,editing:id});ctx.focus('note-editor')},
  'preview-note'(){ctx.set({editing:null});ctx.focus('tool:edit')},
  'export-note'(id){const n=noteList(ctx.space()).find(x=>x.id===id);if(!n)return;const name=noteTitle(n.body).toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,60)||'note';download(n.body,name+'.md','text/markdown;charset=utf-8');notify({tone:'success',title:'Note exported',body:`${name}.md was sent to your downloads.`})},
- 'export-backup'(){if(blocked())return;if(saveTimer)persist();download(JSON.stringify(validate(state),null,2),'silexara-backup.json','application/json');notify({tone:'success',title:'Backup exported',body:'silexara-backup.json was sent to your downloads.'})},
+ 'export-backup'(){if(exportBackup())notify({tone:'success',title:'Backup exported',body:'silexara-backup.json was sent to your downloads.'})},
  'import-backup'(){$('import-file').click()},
  'export-recovery'(){if(loadError)download(loadError.raw,'silexara-unreadable-data.txt','text/plain;charset=utf-8')},
  'start-empty'(){ask({title:'Start empty?',body:'You begin with a new workspace. A copy of the unreadable data stays on this device.',confirm:'Start empty',danger:true,onConfirm(){if(!leaveRecovery())return;state=fresh();persist();refresh();renderStatus()}})},
@@ -263,7 +334,7 @@ const COMMANDS={
  'toggle-max':app=>onWindow(app,wm.toggleMax),minimize:app=>onWindow(app,wm.minimize),'close-window':app=>onWindow(app,wm.close),
 };
 function onWindow(app,change){const target=app&&wm.find(layout(),app)?app:wm.active(layout());if(!target||ctx.phone)return;setLayout(change(layout(),target))}
-function run(command,arg){const[name,...rest]=command.split(':');COMMANDS[name]?.(rest.length?rest.join(':'):arg)}
+function run(command,arg){const[name,...rest]=command.split(':');COMMANDS[name]?.(...(rest.length?[rest.join(':'),arg]:[arg]))}
 
 // ---- Start -----------------------------------------------------------------------------------
 async function loadCore(){
@@ -273,7 +344,7 @@ async function loadCore(){
  return c;
 }
 function loadState(){
- const raw=read(KEYS.state)??read(KEYS.legacyState);if(!raw)return;
+ const raw=read(KEYS.state)??read(KEYS.legacyState);if(!raw){showSetup(true);return}
  try{state=validate(JSON.parse(raw))}catch(e){loadError={raw,message:e.message}}
 }
 function buildChrome(){
@@ -293,8 +364,8 @@ function tooltips(){
  document.addEventListener('focusin',e=>{hide();if(e.target.matches?.('[data-tip]:focus-visible'))show(e.target)});document.addEventListener('focusout',hide);document.addEventListener('pointerdown',hide,true);document.addEventListener('keydown',e=>{if(e.key==='Escape')hide()},true);
 }
 function keyboard(e){
- if(e.defaultPrevented||e.isComposing||document.querySelector('dialog:modal'))return;
- if(e.key==='Escape'){if(closePopup()||$('toast').firstElementChild){e.preventDefault();$('toast').replaceChildren()}return}
+ if(ui.setup||e.defaultPrevented||e.isComposing||document.querySelector('dialog:modal'))return;
+ if(e.key==='Escape'){const inside=e.target.closest?.('#toast [data-stays]'),note=inside??passing();if(closePopup())e.preventDefault();else if(note){e.preventDefault();if(inside){dropNotice(inside.dataset.notice);focusCurrent()}else hideToast(note)}return}
  const t=e.target,multiline=t.matches?.('textarea'),editable=multiline||t.matches?.('input:not([type=checkbox]),select'),command=commandFor(e,{editable,multiline,singleKeys:prefs.singleKeys&&!t.closest?.('.menu')});
  if(!command)return;e.preventDefault();closePopup(false);run(command);
 }
@@ -302,7 +373,8 @@ async function boot(){
  applyPrefs();buildChrome();
  core=await loadCore();loadState();session=readSession(read(KEYS.session));
  const ids=new Set(state.workspaces.map(w=>w.id));if(!loadError)for(const id of Object.keys(session.layouts))if(!ids.has(id))delete session.layouts[id];
- if(!loadError)persist();renderStatus();refresh();tooltips();
+ if(!loadError&&!ui.setup)persist();renderStatus();refresh();tooltips();
+ const waiting=session.notices.find(n=>n.undo);if(waiting&&!ui.setup)showToast(waiting);
  document.addEventListener('keydown',keyboard);
  const tick=()=>{renderBar();setTimeout(tick,60_000-Date.now()%60_000)};setTimeout(tick,60_000-Date.now()%60_000);
  new ResizeObserver(()=>{for(const w of layout().windows){const f=frames.get(w.app);if(f&&!f.el.hidden){const r=wm.rectOf(w,stage());position(f.el,r);if(!ctx.phone)drawBody(w.app,r.w)}}}).observe($('stage'));
@@ -310,7 +382,7 @@ async function boot(){
  for(const k of ['dark','opaque','reduced'])media[k].addEventListener('change',()=>{applyPrefs();refresh()});
  addEventListener('pagehide',()=>{if(saveTimer)persist()});document.addEventListener('visibilitychange',()=>{if(document.hidden&&saveTimer)persist()});
  // Another tab saved. Take its version so that this tab does not write over it.
- addEventListener('storage',e=>{if(e.key===KEYS.state&&e.newValue&&!loadError){try{state=validate(JSON.parse(e.newValue));clearTimeout(saveTimer);saveTimer=0;refresh()}catch{}}if(e.key===KEYS.prefs){prefs=readPrefs(e.newValue,null);applyPrefs();refresh()}});
+ addEventListener('storage',e=>{if(e.key===KEYS.state&&e.newValue&&!loadError){try{state=validate(JSON.parse(e.newValue));if(ui.setup)showSetup(false);clearTimeout(saveTimer);saveTimer=0;refresh()}catch{}}if(e.key===KEYS.prefs){prefs=readPrefs(e.newValue,null);applyPrefs();refresh()}});
  root.dataset.ready='true';
 }
 // Without a verified core there are no policies, so nothing opens.

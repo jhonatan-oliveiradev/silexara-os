@@ -25,12 +25,20 @@ export const pageHeader=(title,detail,...actions)=>h('div',{class:'page-header'}
 export const notice=(message,name='info')=>h('p',{class:'notice'},icon(name),h('span',null,message));
 export const statePanel=({icon:name,title,body,actions=[],badge:mark,role,level='h3'})=>h('div',{class:'state-panel',role},h('div',{class:'state-tile'},icon(name,24)),mark,h('div',{class:'state-text'},h(level,null,title),h('p',null,body)),actions.length>0&&h('div',{class:'state-actions'},actions));
 export const widget=({title,icon:name,action,cls},...content)=>h('section',{class:'widget '+(cls??''),'aria-label':title},h('div',{class:'widget-head'},icon(name),h('h2',null,title),action),h('div',{class:'widget-body'},content));
-export const settingGroup=(label,...rows)=>h('section',{class:'setting-group','aria-label':label},label&&h('h3',null,label),h('div',{class:'group'},rows.flatMap((r,i)=>i?[divider(),r]:[r])));
+export const settingGroup=(label,...rows)=>h('section',{class:'setting-group','aria-label':label??'Appearance'},label&&h('h3',null,label),h('div',{class:'group'},rows.flatMap((r,i)=>i?[divider(),r]:[r])));
 export const settingRow=(title,body,control)=>h('div',{class:'setting-row'},h('div',{class:'setting-text'},h('p',{class:'strong'},title),h('p',{class:'muted'},body)),h('div',{class:'setting-control'},control));
 const STEPS=[['To do','Start'],['In progress','Complete'],['Done','Reopen']];
-export function taskRow(task,{onStep,key,compact}){
+// Keys and the context menu that a row shares with its More button. They only answer on the row's own controls.
+export function rowActions(row,{onRename,onDelete,onMenu}){
+ row.addEventListener('keydown',e=>{if(e.ctrlKey||e.metaKey||e.altKey||e.shiftKey||e.repeat)return;const act={F2:onRename,Delete:onDelete}[e.key];if(act){e.preventDefault();act()}});
+ if(onMenu)row.addEventListener('contextmenu',e=>{e.preventDefault();e.stopPropagation();onMenu(row.querySelector('[aria-haspopup=menu]'))});
+ return row;
+}
+export const moreButton=({label,key,onMenu})=>iconButton({label,icon:'more',key,attrs:{class:'icon-btn more-btn','aria-haspopup':'menu','aria-expanded':'false','data-tip':null},onClick:e=>onMenu(e.currentTarget)});
+export function taskRow(task,{onStep,key,compact,more}){
  const[status,step]=STEPS[task.status];
- return h('li',{class:`task-row status-${task.status}`},h('span',{class:'task-mark'},task.status===2&&icon('check',16)),h('span',{class:'task-title'},task.title),h('span',{class:compact?'sr-only':'task-status'},status),button({label:step,kind:'ghost',key,name:`${step}: ${task.title}`,onClick:onStep}));
+ const row=h('li',{class:`task-row status-${task.status}`},h('span',{class:'task-mark'},task.status===2&&icon('check',16)),h('span',{class:'task-title'},task.title),h('span',{class:compact?'sr-only':'task-status'},status),button({label:step,kind:'ghost',key,name:`${step}: ${task.title}`,onClick:onStep}),more&&moreButton({label:`More for ${task.title}`,key:'more:'+key,onMenu:more.onMenu}));
+ return more?rowActions(row,more):row;
 }
 const MISSION=[['Draft','edit','neutral'],['Reviewed','shield','ember'],['Queued, not run','queue','neutral']];
 export const missionBadge=status=>{const[label,name,tone]=MISSION[status];return badge({label,icon:name,tone})};

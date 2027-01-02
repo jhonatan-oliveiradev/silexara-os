@@ -20,10 +20,10 @@
 <button type="button" class="command" id="command" aria-haspopup="dialog" aria-keyshortcuts="Control+K"><span id="command-icon"></span><span class="command-label">Search or run a command</span><kbd aria-hidden="true">Ctrl K</kbd></button>
 <div class="bar-right"><span id="save-status" role="status"></span><button type="button" class="icon-btn phone-only" id="phone-search" aria-label="Search" aria-haspopup="dialog"></button><button type="button" class="icon-btn" id="bell" aria-haspopup="dialog" aria-expanded="false" aria-label="Notifications" data-tip="Notifications"></button><time id="clock"></time></div>
 </header>
-<main id="stage" tabindex="-1" aria-label="Workspace"><div id="fatal" role="alert" hidden></div><section id="home" aria-label="Home" hidden></section><section id="workspaces" aria-label="Workspaces" hidden></section><section id="more" aria-label="More" hidden></section><div id="windows"></div><div id="snap" aria-hidden="true" hidden></div></main>
+<main id="stage" tabindex="-1" aria-label="Workspace"><div id="fatal" role="alert" hidden></div><section id="setup" aria-label="First use" hidden></section><section id="home" aria-label="Home" hidden></section><section id="workspaces" aria-label="Workspaces" hidden></section><section id="more" aria-label="More" hidden></section><div id="windows"></div><div id="snap" aria-hidden="true" hidden></div></main>
 <div class="dock-area"><nav class="dock" id="dock" aria-label="Dock"></nav></div>
 <nav class="tab-bar" id="tab-bar" aria-label="Apps"></nav>
-<div id="toast"></div>
+<section id="toast" aria-label="New notices"></section>
 <div id="tip" aria-hidden="true" hidden></div>
 <p class="sr-only" id="live" aria-live="polite"></p>
 <input type="file" id="import-file" accept=".json,application/json" hidden aria-label="Backup file" tabindex="-1">

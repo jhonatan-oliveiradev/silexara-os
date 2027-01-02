@@ -7,7 +7,7 @@ const bounded=(v,max)=>Number.isInteger(v)&&v>=0&&v<=max;
 // Schema 2 adds several notes per workspace. `note` stays as the scratchpad, so schema 1 data loses nothing.
 export const SCHEMA=2;
 const w=(title)=>({id:id(),title,tasks:[],note:'',notes:[],missions:[]});
-export const fresh=()=>({version:SCHEMA,selected:0,workspaces:[w('Personal')],agents:[]});
+export const fresh=(title='Personal')=>({version:SCHEMA,selected:0,workspaces:[w(name(title)?title.trim():'Personal')],agents:[]});
 export function validate(s){
  if(!s||(s.version!==1&&s.version!==SCHEMA)||!Array.isArray(s.workspaces)||s.workspaces.length<1||s.workspaces.length>64||!bounded(s.selected,s.workspaces.length-1)||!Array.isArray(s.agents)||s.agents.length>64)fail('Unsupported or invalid workspace backup.');
  let ids=new Set(); const unique=x=>{if(!isId(x)||ids.has(x))fail('Duplicate or invalid ID.');ids.add(x)};
@@ -35,6 +35,23 @@ export function updateNote(s,id,body,now){const n=active(s).notes.find(x=>x.id==
 export function deleteNote(s,id){const list=active(s).notes,i=list.findIndex(x=>x.id===id);if(i<0)fail('Unknown note.');list.splice(i,1);return (list[i]??list[i-1])?.id??null}
 // Access is chosen while a mission is a draft. The Blood core refuses anything the agent was not granted.
 export function setMissionScope(s,id,scope,c){const m=active(s).missions.find(x=>x.id===id);if(!m)fail('Unknown mission.');if(m.status!==0)fail('Access can only change while the mission is a draft.');if(!bounded(scope,15)||!c.can_route(m.granted,scope))fail('Allow at least one source that the agent may read.');m.scope=scope}
+
+export function renameTask(s,id,title){const t=active(s).tasks.find(x=>x.id===id);if(!t)fail('Unknown task.');if(!name(title))fail('Enter a title to save the task.');t.title=title.trim()}
+export function renameWorkspace(s,id,title){const v=s.workspaces.find(x=>x.id===id);if(!v)fail('Unknown workspace.');if(!name(title))fail('Enter a name to save the workspace.');v.title=title.trim()}
+// Removes a workspace and everything in it. The next one opens if it was the current one. The last one always stays.
+export function deleteWorkspace(s,id,c){
+ const i=s.workspaces.findIndex(x=>x.id===id);if(i<0)fail('Unknown workspace.');if(s.workspaces.length<2)fail('The only workspace cannot be deleted.');
+ const left=s.workspaces.length-1,next=i<s.selected?s.selected-1:Math.min(s.selected,left-1);if(!c.valid_workspace(next,left))fail('Invalid workspace.');
+ s.workspaces.splice(i,1);s.selected=next}
+// Taking out a task or a mission returns all that is needed to put it back: the item, its workspace, its position and the item after it.
+const take=(kind,missing)=>(s,id)=>{const v=active(s),list=v[kind],i=list.findIndex(x=>x.id===id);if(i<0)fail(missing);const[item]=list.splice(i,1);return{kind,space:v.id,next:list[i]?.id??null,index:i,item}};
+export const deleteTask=take('tasks','Unknown task.');
+export const discardMission=take('missions','Unknown mission.');
+// Puts it back where it was. The whole state is checked first, because an undo can come from saved session data.
+export function restore(s,undo){
+ const at=s.workspaces.findIndex(x=>x.id===undo?.space);if(at<0||!['tasks','missions'].includes(undo.kind))fail('Its workspace is no longer here.');
+ const list=s.workspaces[at][undo.kind],i=list.findIndex(x=>x.id===undo.next),to=i>=0?i:undo.next&&Number.isInteger(undo.index)?Math.min(Math.max(undo.index,0),list.length):list.length,next=[...list.slice(0,to),undo.item,...list.slice(to)];
+ s.workspaces[at][undo.kind]=validate({...s,workspaces:s.workspaces.map((v,n)=>n===at?{...v,[undo.kind]:next}:v)}).workspaces[at][undo.kind];return s.workspaces[at]}
 const plain=line=>line.replace(/^#{1,6}\s+/,'').replace(/^[-*]\s+/,'').replace(/[*`]/g,'').trim();
 const lines=body=>body.split('\n').map(plain).filter(Boolean);
 export const noteTitle=body=>lines(body)[0]?.slice(0,120)||'Untitled note';

@@ -1,6 +1,6 @@
-# Design System v0.4 and implementation 0.3, side by side
+# Design System v0.4, v0.5 and implementation 0.3, side by side
 
-Left: the Figma screen. Right: `SILEXARA-OS-0.3.html` in Chromium, drawn by `scripts/capture.cjs` with the same sample data, clock and window size. The differences made on purpose are listed in [ADR-003](decisions/003-desktop-shell.md).
+Left: the Figma screen. Right: `SILEXARA-OS-0.3.html` in Chromium, drawn by `scripts/capture.cjs` with the same sample data, clock and window size. Figma drew the first ten screens before item menus existed, so the More and Discard buttons appear only on the right there. The differences made on purpose are listed in [ADR-003](decisions/003-desktop-shell.md).
 
 ## Home, light
 ![Home, light: Figma on the left, implementation on the right](assets/comparison-0.3/home.webp)
@@ -32,5 +32,23 @@ Left: the Figma screen. Right: `SILEXARA-OS-0.3.html` in Chromium, drawn by `scr
 ## Mission review
 ![Mission review: Figma on the left, implementation on the right](assets/comparison-0.3/review.webp)
 
+## Task deleted, with Undo
+![Task deleted, with Undo: Figma on the left, implementation on the right](assets/comparison-0.3/task-deleted.webp)
+
+## Workspace menu
+![Workspace menu: Figma on the left, implementation on the right](assets/comparison-0.3/workspace-card-menu.webp)
+
+## Delete a workspace
+![Delete a workspace: Figma on the left, implementation on the right](assets/comparison-0.3/workspace-delete.webp)
+
+## First use
+![First use: Figma on the left, implementation on the right](assets/comparison-0.3/first-welcome.webp)
+
+## First use, comfort
+![First use, comfort: Figma on the left, implementation on the right](assets/comparison-0.3/first-comfort.webp)
+
 ## Phone
 ![Phone home, tasks and mission review: Figma on the left, implementation on the right](assets/comparison-0.3/phone.webp)
+
+## Phone, item menus and first use
+![Phone workspace menu, task menu and first use: Figma on the left, implementation on the right](assets/comparison-0.3/phone-new.webp)

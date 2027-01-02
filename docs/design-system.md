@@ -1,6 +1,6 @@
 # SILEXARA: interface standards
 
-Version 0.3, implemented from Design System v0.4. The private Figma file is the visual reference. `web/tokens.css` is the implementation contract. No Apple trademarks, SF Symbols or NX private source are bundled.
+Version 0.3, implemented from Design System v0.4 and the v0.5 screens. The private Figma file is the visual reference. `web/tokens.css` is the implementation contract. No Apple trademarks, SF Symbols or NX private source are bundled.
 
 ## Color
 Absolute black and white, neutrals, and one accent, Ember. Ember marks the main action, the selection and focus. Errors use burnt clay, always with an icon and words.
@@ -36,7 +36,7 @@ Absolute black and white, neutrals, and one accent, Ember. Ember marks the main 
 - **Reduce motion**, or the system preference, turns every movement into a fade of 120 ms or less.
 
 ## Components
-`web/components.mjs` has the building blocks (button, icon button, field, select, checkbox, switch, segmented control, badge, sidebar, page header, notice, state panel, widget, task row, setting row). `web/dialogs.mjs` has the dialog, launcher, menu and notifications. Use these before writing markup in an app, and add a variant before a second component.
+`web/components.mjs` has the building blocks (button, icon button, field, select, checkbox, switch, segmented control, badge, sidebar, page header, notice, state panel, widget, task row, setting row). `web/dialogs.mjs` has the dialog, launcher, menu, bottom sheet and notifications. Use these before writing markup in an app, and add a variant before a second component.
 
 Icons are original SVGs (`web/icons.mjs`), 24 unit view box, 1.6 px stroke, MIT like the rest of the source. They are decorative: the label carries the meaning. No emoji, no icon font.
 
@@ -45,9 +45,19 @@ Icons are original SVGs (`web/icons.mjs`), 24 unit view box, 1.6 px stroke, MIT 
 | --- | --- |
 | 1024 px and up | Full desktop. Windows can sit side by side. |
 | 768 to 1023 px | Home in two columns, sidebars of 200 px, windows one over the other. |
-| Below 768 px | One app at a time, tab bar instead of dock, dialogs at the bottom. |
+| Below 768 px | One app at a time, tab bar instead of dock, dialogs at the bottom, item menus as a bottom sheet. A dialog with a text field stays at the top, clear of the keyboard. |
 
 An app shows its sidebar only when it has places to choose from and its window is at least 704 px wide.
+
+## Deleting
+| Item | Asks first | Undo |
+| --- | --- | --- |
+| Task, mission | No | Yes, button or Ctrl Z, until the notice is dismissed |
+| Note | Yes | No |
+| Workspace | Yes, with a backup offered | No |
+| Only workspace | Cannot be deleted, and the menu says why | |
+
+After a deletion, focus goes to the item that takes its place. A question that deletes starts with focus on the button that keeps. F2, Delete and Shift F10 work on the row or card in focus.
 
 ## Copy and honesty
 Say what happened and what to do next. A concept is labelled Concept and has no fake content. A mission is a draft, reviewed or queued, never running. Meaning never depends on color alone.
