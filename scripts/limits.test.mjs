@@ -1,6 +1,6 @@
 // Names that every JavaScript object inherits, and one size rule for editing, export and import.
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';
-import * as st from '../web/state.mjs';import {readSession} from '../web/session.mjs';
+import * as st from '../web/state.mjs';import {readSession,readSaved} from '../web/session.mjs';
 const {instance}=await WebAssembly.instantiate(fs.readFileSync(new URL('../web/core.wasm',import.meta.url)),{});const c=instance.exports;c.__wasm_call_ctors?.();
 const INHERITED=[...Object.getOwnPropertyNames(Object.prototype),'prototype'],copy=x=>JSON.parse(JSON.stringify(x)),utf8=t=>Buffer.byteLength(t);
 const withId=id=>({version:2,selected:0,workspaces:[{id,title:'W',note:'kept',tasks:[{id:'t',title:'a',status:1}],notes:[{id:'n',body:'b',updated:1}],missions:[]}],agents:[]});
@@ -32,3 +32,39 @@ test('each refusal says what stands in the way',()=>{
  s.agents=Array.from({length:64},(_,i)=>({id:'a'+i,name:'n',kind:'k',scope:1}));assert.throws(()=>st.registerAgent(s,'n','k',1),/64 agents/);
  const f=st.fresh();for(let i=1;i<64;i++)st.newWorkspace(f,'w');assert.throws(()=>st.newWorkspace(f,'w'),/64 workspaces/);
  assert.throws(()=>st.validate({...st.fresh(),version:3}),/newer version/)});
+
+// Saved data is opened as one: the same replacement goes to the state, the layouts and everything an Undo points to.
+const space=(id,title,more={})=>({id,title,note:'',tasks:[],notes:[],missions:[],...more}),task=(id,title=id)=>({id,title,status:0});
+const gone=(space,item,next=null,index=0)=>({id:'n-'+item.id,tone:'success',title:'Task deleted',body:'b',at:1,undo:{kind:'tasks',space,next,index,item}});
+const saved=(workspaces,session)=>readSaved(JSON.stringify({version:2,selected:0,workspaces,agents:[]}),JSON.stringify(session));
+test('with constructor and id-constructor, layouts and Undo keep their own workspace',()=>{for(const name of INHERITED)for(const order of[0,1]){
+ const both=[space(name,'Reserved',{tasks:[task('t1')]}),space('id-'+name,'Plain'),space(`id-${name}-2`,'Other')];if(order)both.reverse();
+ const layout=view=>({view,windows:[]}),layouts=JSON.parse(`{"${name}":{"view":"more","windows":[]}}`);layouts['id-'+name]=layout('workspaces');
+ const{state:s,session,moved}=saved(both,{layouts,notices:[gone(name,task('t0'),'t1'),gone('id-'+name,task('p0'))]}),at=title=>s.workspaces.find(w=>w.title===title);
+ assert.equal(moved,true);assert.equal(at('Plain').id,'id-'+name);assert.equal(at('Other').id,`id-${name}-2`);
+ assert.equal(session.layouts[at('Reserved').id].view,'more',name);assert.equal(session.layouts[at('Plain').id].view,'workspaces',name);
+ assert.equal(st.restore(s,session.notices[0].undo).title,'Reserved');assert.deepEqual(at('Reserved').tasks.map(t=>t.id),['t0','t1']);
+ assert.equal(st.restore(s,session.notices[1].undo).title,'Plain');assert.deepEqual(at('Plain').tasks.map(t=>t.id),['p0']);
+ const again=readSaved(JSON.stringify(s),JSON.stringify(session));assert.equal(again.moved,false);assert.deepEqual(again.state,s);assert.deepEqual(copy(again.session),copy(session))}});
+test('deleted items and the item after them use the same map',()=>{
+ const{state:s,session}=saved([space('w','W',{tasks:[task('constructor','Next'),task('last')]})],{notices:[gone('w',task('id-constructor','Plain'),'constructor'),gone('w',task('toString','Reserved'),'id-constructor')]});
+ for(const n of session.notices)st.restore(s,n.undo);assert.deepEqual(s.workspaces[0].tasks.map(t=>t.title),['Reserved','Plain','Next','last']);assert.equal(new Set(s.workspaces[0].tasks.map(t=>t.id)).size,4);assert.ok(s.workspaces[0].tasks.every(t=>!(t.id in {})))});
+test('a replaced ID is never too long, whatever is already there',()=>{const taken=Array.from({length:80-'id-constructor'.length+1},(_,i)=>task('id-constructor'+'-'.repeat(i),'t')),s=st.validate({version:2,selected:0,workspaces:[space('constructor','W',{tasks:taken})],agents:[]});assert.deepEqual(st.validate(copy(s)),s)});
+test('data opened by commit a043d69, which left the session behind, still finds its workspace',()=>{for(const[plain,id]of[[false,'id-constructor'],[true,'id-constructor-']]){const{state:s,session}=saved([space(id,'Reserved'),...(plain?[space('id-constructor','Plain')]:[])],{layouts:{constructor:{view:'more',windows:[]}},notices:[gone('constructor',task('t0'))]});assert.equal(session.layouts[id].view,'more');assert.equal(st.restore(s,session.notices[0].undo).title,'Reserved')}});
+
+const size=s=>utf8(JSON.stringify(s,null,2)),LIMIT=4_000_000;
+// Fills the scratchpad of the first workspace so that the file has exactly `target` bytes.
+const fill=(s,target)=>{const v=s.workspaces[0];v.notes.push(...Array.from({length:39},(_,i)=>({id:'f'+i,body:'x'.repeat(100000),updated:1})));v.note='';v.note='z'.repeat(target-size(s));assert.ok(v.note.length<=100000);assert.equal(size(s),target);return s};
+test('the time of a note counts: the final state fits to the byte, or nothing changes',()=>{const now=1767355200000;
+ const make=()=>{const s=st.fresh();s.workspaces[0].notes=[{id:'n',body:'a',updated:1}];return s},grow=12+1;
+ const ok=fill(make(),LIMIT-grow);st.updateNote(ok,'n','ab',now);assert.equal(size(ok),LIMIT);assert.deepEqual(ok.workspaces[0].notes[0],{id:'n',body:'ab',updated:now});
+ const full=fill(make(),LIMIT-grow+1),before=copy(full);assert.throws(()=>st.updateNote(full,'n','ab',now),/4 MB/);assert.deepEqual(full,before);
+ const same=fill(make(),LIMIT-11),was=copy(same);assert.throws(()=>st.updateNote(same,'n','b',now),/4 MB/,'same length, longer time');assert.deepEqual(same,was)});
+test('the selected workspace and the access of a mission count too',()=>{
+ const ten=()=>{const s=st.fresh();while(s.workspaces.length<10)st.newWorkspace(s,'W');s.selected=0;return s};
+ const probe=ten(),a=size(probe);st.newWorkspace(probe,'W');const grow=size(probe)-a;
+ const ok=fill(ten(),LIMIT-grow);st.newWorkspace(ok,'W');assert.equal(ok.selected,10);assert.equal(size(ok),LIMIT);
+ for(const i of[0,10]){st.changeWorkspace(ok,i,c);assert.ok(size(ok)<=LIMIT)}
+ const full=fill(ten(),LIMIT-grow+1),before=copy(full);assert.throws(()=>st.newWorkspace(full,'W'),/4 MB/);assert.deepEqual(full,before);
+ const m=st.fresh();st.createMission(m,'m','p',15,1,c);fill(m,LIMIT);const was=copy(m);assert.throws(()=>st.setMissionScope(m,m.workspaces[0].missions[0].id,15,c),/4 MB/);assert.deepEqual(m,was);st.setMissionScope(m,m.workspaces[0].missions[0].id,8,c);assert.equal(size(m),LIMIT)});
+test('no edit ends above the limit, from any distance to it',()=>{const now=1767355200000;for(let left=0;left<=40;left++){const s=st.fresh();st.createTask(s,'a');s.workspaces[0].notes=[{id:'n',body:'a',updated:1}];fill(s,LIMIT-left);const before=copy(s);for(const f of[()=>st.updateNote(s,'n','é"\n',now),()=>st.renameTask(s,s.workspaces[0].tasks[0].id,'字字'),()=>st.renameWorkspace(s,s.workspaces[0].id,'Personal 2')]){const b=copy(s);try{f()}catch{assert.deepEqual(s,b)}assert.ok(size(s)<=LIMIT,String(left))}}});

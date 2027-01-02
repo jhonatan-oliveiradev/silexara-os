@@ -1,6 +1,6 @@
 // Preferences, window layouts and notices. Kept apart from workspace data and left out of backups.
 import {sanitizeLayout} from './windows.mjs';
-import {safeId} from './state.mjs';
+import {idMap,idsOf,validate} from './state.mjs';
 export const KEYS={state:'silexara:state:v2',legacyState:'personal-os-preview:v1',recovery:'silexara:state:recovery',prefs:'silexara:prefs:v1',legacyTheme:'silexara:appearance:v1',session:'silexara:session:v1'};
 const parse=raw=>{try{return JSON.parse(raw)}catch{return null}};
 const tri=v=>typeof v==='boolean'?v:null;
@@ -12,10 +12,19 @@ const TONES=['info','success','warning','error'],text=(v,max)=>typeof v==='strin
 const readUndo=u=>u&&typeof u==='object'&&['tasks','missions'].includes(u.kind)&&text(u.space,80)&&(u.next===null||text(u.next,80))&&u.item&&typeof u.item==='object';
 // Layouts are looked up by workspace ID, so the object that holds them inherits nothing.
 export const noLayouts=()=>Object.create(null);
-export function readSession(raw){
- const s=parse(raw)??{},layouts=noLayouts();
- if(s.layouts&&typeof s.layouts==='object')for(const[id,l]of Object.entries(s.layouts).slice(0,64))if(/^[\w-]{1,80}$/.test(id))layouts[safeId(id)]=sanitizeLayout(l);
- const notices=(Array.isArray(s.notices)?s.notices:[]).filter(n=>n&&text(n.id,80)&&TONES.includes(n.tone)&&text(n.title,200)&&text(n.body,2400)&&Number.isFinite(n.at)).slice(0,20).map(n=>({id:n.id,tone:n.tone,title:n.title,body:n.body,at:n.at,read:n.read===true,...(readUndo(n.undo)?{undo:{...n.undo,space:safeId(n.undo.space)}}:{}),...(n.action&&text(n.action.label,40)&&text(n.action.command,80)?{action:{label:n.action.label,command:n.action.command}}:{})}));
+const noticesOf=s=>Array.isArray(s?.notices)?s.notices:[],layoutsOf=s=>s?.layouts&&typeof s.layouts==='object'?Object.entries(s.layouts).slice(0,64):[];
+const spacesIn=s=>[...layoutsOf(s).map(([id])=>id),...noticesOf(s).map(n=>n?.undo?.space)];
+const idsIn=s=>[...spacesIn(s),...noticesOf(s).flatMap(n=>[n?.undo?.next,n?.undo?.item?.id])];
+// Opens state and session with one map. `moved` says that both have to be written again, together.
+export function readSaved(rawState,rawSession){
+ const s=JSON.parse(rawState),saved=parse(rawSession),own=new Set(idsOf(s)),map=idMap([...own,...idsIn(saved)]);
+ // An earlier build replaced the ID in the state only, with a dash added for each ID in its way. Follow it there.
+ for(const id of new Set(spacesIn(saved)))if(map.has(id)&&!own.has(id)){let to='id-'+id;while(own.has(to+'-'))to+='-';if(own.has(to))map.set(id,to)}
+ return{state:validate(s,map),session:readSession(rawSession,map),moved:map.size>0}}
+export function readSession(raw,map=idMap(idsIn(parse(raw)))){
+ const s=parse(raw)??{},layouts=noLayouts(),to=id=>map.get(id)??id;
+ for(const[id,l]of layoutsOf(s))if(/^[\w-]{1,80}$/.test(id))layouts[to(id)]=sanitizeLayout(l);
+ const notices=noticesOf(s).filter(n=>n&&text(n.id,80)&&TONES.includes(n.tone)&&text(n.title,200)&&text(n.body,2400)&&Number.isFinite(n.at)).slice(0,20).map(n=>({id:n.id,tone:n.tone,title:n.title,body:n.body,at:n.at,read:n.read===true,...(readUndo(n.undo)?{undo:{...n.undo,space:to(n.undo.space),next:to(n.undo.next),item:{...n.undo.item,id:to(n.undo.item.id)}}}:{}),...(n.action&&text(n.action.label,40)&&text(n.action.command,80)?{action:{label:n.action.label,command:n.action.command}}:{})}));
  return{layouts,notices};
 }
 export const addNotice=(list,n)=>[n,...list].slice(0,20);

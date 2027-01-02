@@ -1,6 +1,6 @@
 import {fresh,validate,newWorkspace,changeWorkspace,createMission,reviewMission,registerAgent,setMissionScope,createNote,deleteNote,noteTitle,LIMITS,backup,renameTask,deleteTask,renameWorkspace,deleteWorkspace,discardMission,restore} from './state.mjs';
 import * as wm from './windows.mjs';
-import {KEYS,addNotice,noLayouts,readPrefs,readSession,resolvePrefs} from './session.mjs';
+import {KEYS,addNotice,noLayouts,readPrefs,readSaved,readSession,resolvePrefs} from './session.mjs';
 import {commandFor} from './shortcuts.mjs';
 import {symbol} from './icons.mjs';
 import {h,icon,swap,focusKey,arrowKeys} from './dom.mjs';
@@ -24,7 +24,7 @@ const DOCK=['launcher','|','home','tasks','notes','files','agents','orla','|','s
 const NARROW=704;
 const media=Object.fromEntries(Object.entries({dark:'(prefers-color-scheme: dark)',opaque:'(prefers-reduced-transparency: reduce)',reduced:'(prefers-reduced-motion: reduce)',phone:'(max-width: 767px)'}).map(([k,q])=>[k,matchMedia(q)]));
 const read=key=>{try{return localStorage.getItem(key)}catch{return null}};
-let core,state=fresh(),session={layouts:noLayouts(),notices:[]},prefs=readPrefs(read(KEYS.prefs),read(KEYS.legacyTheme)),loadError=null,save={ok:true},saveTimer=0,toastTimer=0,refused=false;
+let core,state=fresh(),session={layouts:noLayouts(),notices:[]},prefs=readPrefs(read(KEYS.prefs),read(KEYS.legacyTheme)),loadError=null,save={ok:true},saveTimer=0,toastTimer=0,refused=false,moved=false;
 const frames=new Map();
 const ui={filter:'all',draftTask:'',taskError:null,note:null,editing:null,section:null,setup:null};
 
@@ -47,11 +47,17 @@ const store=(key,value)=>{try{localStorage.setItem(key,typeof value==='string'?v
 function blocked(){if(!loadError)return false;notify({tone:'error',title:'Saved data needs attention',body:'Import a backup or start empty before you change anything.',action:{label:'Go to Home',command:'home'}});return true}
 function persist(){
  clearTimeout(saveTimer);saveTimer=0;if(loadError)return;
- const ok=store(KEYS.state,state);if(ok===save.ok)return;
+ const ok=moved?storeMoved():store(KEYS.state,state);if(ok===save.ok)return;
  save={ok};renderStatus();refresh();
  if(!ok)notify({tone:'error',title:'Changes are not saved',body:'This browser has no room left, or its storage is off. Export a backup to keep your work.',action:{label:'Export backup',command:'export-backup'}});
 }
-const saveSession=()=>ui.setup||store(KEYS.session,session);
+// After IDs were replaced, state and session are written together or not at all, so that layouts and Undo never point to another workspace.
+function storeMoved(){
+ const old=read(KEYS.session);if(!store(KEYS.session,session))return false;
+ if(!store(KEYS.state,state)){if(old==null)localStorage.removeItem(KEYS.session);else store(KEYS.session,old);return false}
+ moved=false;return true;
+}
+const saveSession=()=>ui.setup||(moved?storeMoved():store(KEYS.session,session));
 function download(text,name,type){const url=URL.createObjectURL(new Blob([text],{type})),a=h('a',{href:url,download:name});a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 
 // ---- Layout -----------------------------------------------------------------------------------
@@ -299,7 +305,7 @@ function replaceData(next,full){
   if(there==null&&!copy&&!loadError.copied){notify({tone:'error',title:'No room for a copy',body:'Save the unreadable data to a file, then try again.',action:{label:'Save file',command:'export-recovery'}});return false}
  }
  if(!store(KEYS.state,next)){if(copy)localStorage.removeItem(copy);full();return false}
- clearTimeout(saveTimer);saveTimer=0;loadError=null;save={ok:true};state=next;resetUi();
+ clearTimeout(saveTimer);saveTimer=0;loadError=null;moved=false;save={ok:true};state=next;resetUi();
  const ids=new Set(state.workspaces.map(w=>w.id));for(const id of Object.keys(session.layouts))if(!ids.has(id))delete session.layouts[id];
  session.notices=session.notices.filter(n=>!n.undo);saveSession();refresh();renderStatus();return true;
 }
@@ -354,8 +360,8 @@ async function loadCore(){
  return c;
 }
 function loadState(){
- const raw=read(KEYS.state)??read(KEYS.legacyState);if(!raw){showSetup(true);return}
- try{state=validate(JSON.parse(raw))}catch(e){loadError={raw,message:e.message}}
+ const raw=read(KEYS.state)??read(KEYS.legacyState),saved=read(KEYS.session);session=readSession(saved);if(!raw){showSetup(true);return}
+ try{({state,session,moved}=readSaved(raw,saved))}catch(e){loadError={raw,message:e.message}}
 }
 function buildChrome(){
  $('brand').innerHTML=symbol;$('ws-chevron').append(icon('chevron-down',16));$('command-icon').append(icon('search',16));$('phone-search').append(icon('search'));$('bell').append(icon('bell'));
@@ -381,7 +387,7 @@ function keyboard(e){
 }
 async function boot(){
  applyPrefs();buildChrome();
- core=await loadCore();loadState();session=readSession(read(KEYS.session));
+ core=await loadCore();loadState();
  const ids=new Set(state.workspaces.map(w=>w.id));if(!loadError)for(const id of Object.keys(session.layouts))if(!ids.has(id))delete session.layouts[id];
  if(!loadError&&!ui.setup)persist();renderStatus();refresh();tooltips();
  const waiting=session.notices.find(n=>n.undo);if(waiting&&!ui.setup)showToast(waiting);

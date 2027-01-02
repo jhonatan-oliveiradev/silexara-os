@@ -28,10 +28,25 @@ The new tests were run against `ec89589` first.
 | --- | --- | --- |
 | `scripts/limits.test.mjs`: inherited names, bytes at the limit, round trip, messages | 10 of 11 failed | 11 of 11 pass |
 | New flows in `scripts/qa.cjs`: real import and reload, quota, recovery, first use | 10 of 11 failed | 11 of 11 pass |
-| All of `node --test scripts/*.test.mjs` | | 50 of 50 |
-| All of `scripts/qa.cjs` | | 40 of 40 |
+| All of `node --test scripts/*.test.mjs`, at `a043d69` | | 50 of 50 |
+| All of `scripts/qa.cjs`, at `a043d69` | | 40 of 40 |
 | All of `scripts/qa-design.cjs` | | 25 of 25 |
 
 The unit test and the flow that did not fail there still guard the fix. The first checks that layout and Undo follow an ID. The second opens saved data that has a layout for that ID, which hid the crash.
 
 The flow checks failed now and then because, under load, Chromium can reload a `file://` page before it has kept what was just stored. `scripts/harness.cjs` now stores the test data again when that happens.
+
+## Second round: two more cases in `a043d69`
+**IDs that meet.** With workspaces `constructor` and `id-constructor`, the state gave the first one the ID `id-constructor-`, while layouts and Undo looked for `id-constructor`, the other workspace. Both now use one map, which also covers deleted items and the item after them. When `a043d69` had already replaced the ID in the state only, the session is matched to it. If `a043d69` had also saved the session, an Undo made before that may still name the other workspace, because the original ID is gone. The task itself is kept.
+
+**The complete result counts.** The time of a note was written after the size check, so an edit could end up to 12 bytes over 4,000,000. The position of the selected workspace and the access of a mission could also add a byte. Every edit that can add bytes now goes through one function that measures the result and takes all of it back when it does not fit.
+
+| Check | On `a043d69` | After |
+| --- | --- | --- |
+| 7 new tests in `scripts/limits.test.mjs`, one of them at exactly 4,000,000 bytes and one byte more | 7 failed | 7 pass |
+| 3 new flows in `scripts/qa.cjs`: Undo after a collision, with and without a reload; a full browser store; a note at the exact limit | 3 failed | 3 pass |
+| All of `node --test scripts/*.test.mjs` | | 57 of 57 |
+| All of `scripts/qa.cjs` | | 43 of 43 |
+| All of `scripts/qa-design.cjs` | | 25 of 25 |
+
+`readSaved`, which opens state and session together, is new. For the run on `a043d69` it was a stand-in that called `validate` and `readSession` as that commit does.
