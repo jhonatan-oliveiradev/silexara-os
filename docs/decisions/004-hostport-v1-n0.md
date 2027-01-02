@@ -6,9 +6,9 @@ Status: implemented as an isolated contract proposal; awaiting shell integration
 
 The renderer sends data across a narrow `HostPortV1` boundary. The core Blood 0.0.30 WASM continues to decide task transitions. The browser preview stays independently usable and unchanged. N0 is an in-memory adapter for contract tests, **not** a native runtime, durable state store, authenticated broker, browser integration, security sandbox or executable agent system. Nothing in N0 starts programs, reads files, contacts services or creates native approvals.
 
-- `contracts/protocol.mjs`: exact request schema, stable error enumeration, capability IDs; request maximum 65,536 UTF-8 bytes; JSON depth <=32; duplicate keys, reserved IDs, unknown fields, malformed text, unknown methods and unsupported protocol versions rejected. Current version 1.0 only; no fallback.
+- `contracts/protocol.mjs`: exact request schema, stable error enumeration, capability IDs; request maximum 65,536 UTF-8 bytes except note body mutations (655,360 bytes, allowing 100,000 UTF-16 units even when JSON-escaped); JSON depth <=32; duplicate keys, reserved IDs, unknown fields, malformed text, unknown methods and unsupported protocol versions rejected. Current version 1.0 only; no fallback.
 - `contracts/host-port-v1.d.ts`: serializable request and response types, with method names retained in the envelope. The transport returns structured results, not arbitrary code. Function names in the envelope equal the proposed host methods; a future typed UI facade may wrap `send`.
-- `contracts/import-preview.mjs`: data-only import of v1/v2 preview backups, max 16 MiB UTF-8; strict existing schema and collection limits; validates all IDs globally. Legacy scope bits 1/2 become *requested* note/task read capabilities; bits 4/8 are removed and reported. All reviewed/queued missions become drafts, imported agent records become unconnected metadata, and all grant/authorization fields are discarded. Never import a capability from an unknown or shell bit. No overwrite of existing storage. This is not a change to the current shell's import limit.
+- `contracts/import-preview.mjs`: data-only import of v1/v2 preview backups, max 16 MiB UTF-8; strict existing schema and collection limits; validates all IDs globally. The shell uses decimal 16 MB; the importer accepts up to 16 MiB (a superset). Leading underscore and hyphen IDs are preserved. Reserved legacy IDs must first be migrated by the shell, and archives with unpaired UTF-16 surrogates are refused without modifying the original. A later native migration must provide an explicit repair/export path for such archives, not silently replace text. Legacy scope bits 1/2 become *requested* note/task read capabilities; bits 4/8 are removed and reported. All reviewed/queued missions become drafts, imported agent records become unconnected metadata, and all grant/authorization fields are discarded. Never import a capability from an unknown or shell bit. No overwrite of existing storage. This is not a change to the current shell's import limit.
 - `contracts/fake-host.mjs`: in-memory semantics only; takes a preview archive and deterministic Blood policy exports, no OS calls. Returns a detached snapshot, validates actual revision, scopes mutations to one workspace, rejects cross-workspace task IDs. Whole candidate state is bounded and committed only on success; no fake native approvals. Request IDs correlate responses, not authentication or durable idempotency. `stateCommit` and `draftMission` require the current global revision; retry after a successful mutation is a conflict, not execution replay.
 
 ## Wire examples
@@ -26,7 +26,7 @@ The renderer sends data across a narrow `HostPortV1` boundary. The core Blood 0.
 | info | empty | Explicit fake mode, supported method list, nativeExecution=false |
 | workspaceList | empty | Local workspace summaries |
 | stateRead | empty | Detached versioned local fixture state (trusted local owner only; not an agent-facing capability) |
-| stateCommit | workspaceId, expectedRevision, change | Task creation/advance/reset or scratchpad replacement; optimistic global revision; Blood checks the transition |
+| stateCommit | workspaceId, expectedRevision, change | Task creation/advance/reset/rename/delete/restore or scratchpad and Markdown note create/update/delete; optimistic global revision; Blood checks the transition |
 | draftMission | workspaceId, expectedRevision, title, adapterId, capabilities | Read-only note/task request recorded as draft, no granted authority |
 | pickResource | intent: read/write | UNSUPPORTED |
 | launchApp | appId | UNSUPPORTED |
@@ -35,6 +35,13 @@ The renderer sends data across a narrow `HostPortV1` boundary. The core Blood 0.
 | cancelOperation / operationStatus | operationId | UNSUPPORTED |
 
 Error envelope: `{ok:false,requestId:string|null,error:{code,message}}`. Error codes are fixed: UNSUPPORTED, NOT_AUTHORIZED, REVIEW_REQUIRED, EXPIRED, CANCELLED, CONFLICT, RATE_LIMITED, INVALID_INPUT, UNAVAILABLE. A native `reviewId` does not yet exist. The fake never relies on a request to identify a trusted principal or assert an approval. No path, command, URL, token, credentials, grant ID or approval flag accepted as renderer authority. Resource handles and actual approvals will be broker-generated in N2. Native response schema, wire framing and size limits will be negotiated/reviewed before real transport; N0's state cap is not a native IPC promise.
+
+## Shell compatibility (2027-01-02)
+
+- New note writes use up to 100,000 UTF-16 code units, matching the shell, with well-formed Unicode required on the wire. The absolute JSON limit is 640 KiB; only note-body mutations may exceed 64 KiB. This is a bounded draft contract, not the future native IPC transport limit.
+- Note IDs and timestamps are host-generated. Markdown note reading uses the existing state snapshot; titles derive from the content as in the shell. Task deletion returns an opaque host-generated undo ID; the fake retains at most 20 in-memory tombstones. Restore must use the original workspace and current revision and consumes the token only after a successful state commit. No renderer-supplied task payload is accepted. The fake does not persist undo across sessions.
+- Workspace creation/rename/deletion/selection, agent registration/removal, mission discard/undo, portable export and durable transaction history are separate upcoming contracts. This tranche is not feature-parity with the shell. The browser shell remains on its own data model.
+- Shell backup edit limits (4 MB) and native store limits are independent: this fake caps its own serialized state at 16 MiB; future native storage and native backup formats need their own atomicity, size and migration tests.
 
 ## Promotion gates and limits
 

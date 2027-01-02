@@ -11,3 +11,15 @@ test('native methods accept only opaque IDs and constrained intent',()=>{code(()
 test('duplicate JSON keys including escaped equivalents are rejected',()=>{code(()=>parseRequest('{"protocol":{"major":1,"minor":0},"requestId":"req-1","method":"info","m\\u0065thod":"info","params":{}}'),'INVALID_INPUT');code(()=>parseRequest('{"protocol":{"major":9,"major":1,"minor":0},"requestId":"req-1","method":"info","params":{}}'),'INVALID_INPUT')});
 test('draft revision is mandatory and malformed unicode is invalid',()=>{code(()=>parseRequest(msg('draftMission',{workspaceId:'w',title:'x',adapterId:'local',capabilities:['workspace.notes.read']})),'INVALID_INPUT');code(()=>parseRequest(msg('draftMission',{workspaceId:'w',expectedRevision:0,title:'\ud800',adapterId:'local',capabilities:['workspace.notes.read']})),'INVALID_INPUT')});
 for(const golden of JSON.parse((await import('node:fs')).readFileSync(new URL('./fixtures/wire-v1.json',import.meta.url),'utf8')))test(`wire golden: ${golden.name}`,()=>{if(golden.error)code(()=>parseRequest(golden.input),golden.error);else assert.equal(parseRequest(golden.input).method,golden.method)});
+
+test('note writes accept the full 100000 UTF-16-unit shell limit, including escaped JSON',()=>{
+ const params=body=>({workspaceId:'_local',expectedRevision:0,change:{kind:'note.replace',body}});
+ for(const body of ['x'.repeat(100000),'😀'.repeat(50000),'\u0001'.repeat(100000)])assert.equal(parseRequest(msg('stateCommit',params(body))).params.change.body,body);
+ code(()=>parseRequest(msg('stateCommit',params('x'.repeat(100001)))),'INVALID_INPUT');
+ code(()=>parseRequest(msg('stateCommit',params('\ud800'))),'INVALID_INPUT');
+ code(()=>parseRequest(msg('info')+' '.repeat(MAX_REQUEST_BYTES)),'INVALID_INPUT');
+});
+test('legacy opaque data IDs may begin with underscore or hyphen',()=>{
+ const p={workspaceId:'-workspace',expectedRevision:0,change:{kind:'task.transition',taskId:'_task',action:'advance'}};
+ assert.deepEqual(parseRequest(msg('stateCommit',p)).params,p);
+});
