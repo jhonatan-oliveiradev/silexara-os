@@ -1,0 +1,6 @@
+import {h} from '../dom.mjs';
+import {badge,button,statePanel} from '../components.mjs';
+// Files and Orla stay visible as concepts. They show what is missing instead of sample data.
+const concept=(info,title,body,actions)=>({info,view:ctx=>({header:{title:info.title,back:ctx.phone?{label:'More',key:info.id+'-back',run:()=>ctx.run('more')}:null,actions:[]},body:h('div',{class:'main centered'},statePanel({level:'h2',icon:info.icon,badge:badge({label:'Concept',icon:'info'}),title,body,actions:actions(ctx)}))})});
+export const files=concept({id:'files',title:'Files',icon:'files',detail:'Concept',concept:true},'Files is not built yet','This preview cannot read the files on your device. You can export notes and backups as files.',ctx=>[button({label:'Open Notes',key:'concept-notes',onClick:()=>ctx.run('open:notes')}),button({label:'Backup settings',kind:'ghost',key:'concept-data',onClick:()=>ctx.run('settings:data')})]);
+export const orla=concept({id:'orla',title:'Orla',icon:'orla',detail:'Concept',concept:true},'Orla is not built yet','There is no browser engine in this preview, so no page can open here. Your own browser is not affected.',ctx=>[button({label:'Back to Home',key:'concept-home',onClick:()=>ctx.run('home')})]);

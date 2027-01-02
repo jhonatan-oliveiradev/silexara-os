@@ -1,39 +1,317 @@
-import {fresh,validate,createTask,advanceTask,newWorkspace,changeWorkspace,saveNote,createMission,reviewMission,registerAgent} from './state.mjs';
-import {icons,iconMarkup,mountIcons} from './icons.mjs';
-const $=id=>document.getElementById(id),KEY='personal-os-preview:v1',THEME_KEY='silexara:appearance:v1';let state,core,view='overview',viewAnimation;
-function element(tag,text,cls){const n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n}
-function actions(fn){const focusKey=document.activeElement?.dataset?.focusKey;try{fn();$('error').hidden=true;persist();render();if(focusKey){const next=[...document.querySelectorAll('[data-focus-key]')].find(x=>x.dataset.focusKey===focusKey&&!x.closest('[hidden]'));next?.focus({preventScroll:true})}}catch(e){$('error').textContent=e.message;$('error').hidden=false}}
-function persist(){try{localStorage.setItem(KEY,JSON.stringify(state));$('save-status').textContent='Saved locally'}catch(e){$('save-status').textContent='Storage unavailable · export backup';}}
-function download(text,name,type){const url=URL.createObjectURL(new Blob([text],{type}));const a=element('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
-function button(text,fn,cls){const b=element('button',text,cls);b.type='button';b.addEventListener('click',fn);return b}
-function selected(){return state.workspaces[state.selected]}
-function showView(v){if(!views.some(x=>x[0]===v))return;const changed=view!==v;view=v;viewAnimation?.cancel();document.querySelectorAll('.view').forEach(x=>x.hidden=x.id!==v);document.querySelectorAll('#apps [data-view]').forEach(x=>{x.classList.toggle('active',x.dataset.view===v);x.setAttribute('aria-current',x.dataset.view===v?'page':'false')});render();if(changed&&!matchMedia('(prefers-reduced-motion: reduce)').matches){viewAnimation=$(v).animate([{opacity:.8,transform:'translateY(4px)'},{opacity:1,transform:'none'}],{duration:180,easing:'cubic-bezier(.2,.8,.2,1)'});}}
-function setTheme(theme){document.documentElement.dataset.theme=theme;const toggle=$('theme-toggle');toggle.querySelector('[data-icon]').dataset.icon=theme==='dark'?'sun':'moon';mountIcons(toggle);toggle.setAttribute('aria-label',theme==='dark'?'Switch to light appearance':'Switch to dark appearance');try{localStorage.setItem(THEME_KEY,theme)}catch{}}
-function initTheme(){let theme='light';try{const old=localStorage.getItem(THEME_KEY);if(old==='dark'||old==='light')theme=old}catch{}setTheme(theme);$('theme-toggle').addEventListener('click',()=>setTheme(document.documentElement.dataset.theme==='dark'?'light':'dark'))}
-const views=[['overview','Overview'],['tasks','Tasks'],['notes','Notes'],['agents','Agents & missions'],['settings','System']];
-function renderTasks(container,max=1000){container.replaceChildren();const ts=selected().tasks.slice(0,max);if(!ts.length){container.append(element('div','No tasks yet. Create one in Tasks.','empty'));return}for(const t of ts){const row=element('div',null,'task-row'+(t.status===2?' done':''));const label=element('div',t.title,'label');label.append(element('span',['To do','In progress','Done'][t.status],'sub'));const action=button(['Start','Complete','Reopen'][t.status],()=>actions(()=>advanceTask(state,t.id,core,t.status===2)));action.dataset.focusKey=container.id+':'+t.id;row.append(label,action);container.append(row)}}
-function render(){if(!state)return;const w=selected();$('workspace-name').textContent=w.title;$('workspaces').replaceChildren();state.workspaces.forEach((ws,i)=>{const b=button('',()=>actions(()=>changeWorkspace(state,i,core)),'workspace'+(state.selected===i?' active':''));b.dataset.focusKey='workspace:'+ws.id;b.setAttribute('aria-current',state.selected===i?'true':'false');b.append(element('span'),element('span',ws.title));$('workspaces').append(b)});$('count-tasks').textContent=w.tasks.length;$('count-done').textContent=w.tasks.filter(t=>t.status===2).length;$('count-missions').textContent=w.missions.filter(m=>m.status===2).length;renderTasks($('overview-tasks'),3);renderTasks($('task-list'));if(document.activeElement!==$('quick-note'))$('quick-note').value=w.note;if(document.activeElement!==$('note-editor'))$('note-editor').value=w.note;const al=$('agent-list');al.replaceChildren();const select=$('mission-agent'),prev=select.value;select.replaceChildren();if(!state.agents.length){al.append(element('div','No agents registered. Add one to draft a local mission.','empty'));const o=element('option','Register a provider first');o.value='';select.append(o)}for(const a of state.agents){const row=element('div',null,'agent-row');const l=element('div',a.name);l.append(element('span',a.kind+' · not connected','sub'));row.append(l);al.append(row);const o=element('option',a.name);o.value=a.id;select.append(o)}if(state.agents.some(a=>a.id===prev))select.value=prev;const ml=$('mission-list');ml.replaceChildren();if(!w.missions.length)ml.append(element('div','No missions. Drafts and reviews stay local.','empty'));for(const m of w.missions){const row=element('div',null,'mission-row');const l=element('div',m.title,'label');l.append(element('span',m.provider+' · '+['Draft','Reviewed','Queued locally — not executed'][m.status]+' · '+['','Notes','Tasks','Notes + tasks'][m.scope] ,'sub'));row.append(l);if(m.status<2){const next=button(m.status===0?'Review':'Queue locally',()=>actions(()=>reviewMission(state,m.id,m.status,core)));next.dataset.focusKey='mission:'+m.id;row.append(next)}ml.append(row)}}
-function refreshClock(){const d=new Date();$('clock').textContent=d.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});$('date').textContent=d.toLocaleDateString([], {weekday:'long',month:'long',day:'numeric',year:'numeric'})}
-function scope(a,b){return ($(a).checked?1:0)|($(b).checked?2:0)}
-function palette(){if(!$('palette').open){$('search').value='';drawChoices();$('palette').showModal();$('search').focus()}}
-function drawChoices(){const q=$('search').value.trim().toLowerCase(),choices=$('choices');choices.replaceChildren();for(const [v,label] of views.filter(x=>x[1].toLowerCase().includes(q))){const row=button('',()=>{$('palette').close();showView(v)});const group=element('span',null,'choice-label');const icon=element('span');icon.dataset.icon=v;group.append(icon,element('span',label));const arrow=element('span');arrow.dataset.icon='arrow';row.append(group,arrow);choices.append(row)}if(!choices.children.length)choices.append(element('p','No matching applications. Try another search.','empty'));mountIcons(choices)}
-async function boot(){
- mountIcons();initTheme();document.querySelector('.brand').addEventListener('click',e=>{e.preventDefault();showView('overview')});
- const source=window.PERSONAL_OS_WASM?Uint8Array.from(atob(window.PERSONAL_OS_WASM),c=>c.charCodeAt(0)):await(await fetch('./core.wasm')).arrayBuffer();const wasm=await WebAssembly.instantiate(source,{});core=wasm.instance.exports;core.__wasm_call_ctors?.();if(core.task_next(0,1)!==1||!core.can_route(3,1)||core.mission_next(0,1)!==255)throw new Error('Core integrity check failed.');$('runtime').textContent='Blood 0.0.30 / WASM';
- try{const raw=localStorage.getItem(KEY);state=raw?validate(JSON.parse(raw)):fresh()}catch(e){state=fresh();$('error').hidden=false;$('error').textContent='Saved state unavailable: '+e.message+' — export any old data separately before continuing.'}
- render();refreshClock();setInterval(refreshClock,15000);
- document.querySelectorAll('[data-view]').forEach(x=>x.addEventListener('click',()=>showView(x.dataset.view)));
- $('launcher').addEventListener('click',palette);$('open-command').addEventListener('click',palette);$('close-palette').addEventListener('click',()=>$('palette').close());$('search').addEventListener('input',drawChoices);$('search').addEventListener('keydown',e=>{if(e.key==='Enter'){$('choices').querySelector('button')?.click();e.preventDefault()}else if(e.key==='ArrowDown'){$('choices').querySelector('button')?.focus();e.preventDefault()}});
- $('choices').addEventListener('keydown',e=>{const rows=[...$('choices').querySelectorAll('button')],i=rows.indexOf(document.activeElement);if(e.key==='ArrowDown'){rows[Math.min(i+1,rows.length-1)]?.focus();e.preventDefault()}if(e.key==='ArrowUp'){if(i<=0)$('search').focus();else rows[i-1]?.focus();e.preventDefault()}});
- document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();palette()}});
- $('workspace-add').addEventListener('click',()=>{$('workspace-title').value='';$('workspace-dialog').showModal();$('workspace-title').focus()});$('close-workspace').addEventListener('click',()=>$('workspace-dialog').close());$('workspace-form').addEventListener('submit',e=>{e.preventDefault();actions(()=>{newWorkspace(state,$('workspace-title').value);$('workspace-dialog').close()})});
- $('task-form').addEventListener('submit',e=>{e.preventDefault();actions(()=>{createTask(state,$('task-title').value);$('task-title').value=''})});
- for(const n of ['quick-note','note-editor'])$(n).addEventListener('input',()=>{try{saveNote(state,$(n).value);persist();$(n==='quick-note'?'note-editor':'quick-note').value=selected().note}catch(e){$('error').textContent=e.message;$('error').hidden=false}});
- $('note-export').addEventListener('click',()=>download(selected().note,'silexara-note.md','text/markdown;charset=utf-8'));
- $('agent-form').addEventListener('submit',e=>{e.preventDefault();actions(()=>{registerAgent(state,$('agent-name').value,$('agent-kind').value,scope('grant-notes','grant-tasks'));$('agent-name').value=''})});
- $('mission-form').addEventListener('submit',e=>{e.preventDefault();actions(()=>{const a=state.agents.find(x=>x.id===$('mission-agent').value);if(!a)throw new Error('Register an agent first.');createMission(state,$('mission-title').value,a.name,a.scope,scope('scope-notes','scope-tasks'),core);$('mission-title').value=''})});
- $('export').addEventListener('click',()=>download(JSON.stringify(validate(state),null,2),'silexara-backup.json','application/json'));
- $('import-button').addEventListener('click',()=>$('import-file').click());$('import-file').addEventListener('change',async()=>{try{const f=$('import-file').files[0];if(!f)return;if(f.size>4_000_000)throw new Error('Backup exceeds 4 MB.');const incoming=validate(JSON.parse(await f.text()));if(confirm('Replace this local workspace state with the validated backup? Export first if needed.'))actions(()=>{state=incoming})}catch(e){$('error').textContent=e.message;$('error').hidden=false}finally{$('import-file').value=''}});
- document.documentElement.dataset.ready='true';
+import {fresh,validate,newWorkspace,changeWorkspace,createMission,reviewMission,registerAgent,setMissionScope,createNote,deleteNote,noteTitle} from './state.mjs';
+import * as wm from './windows.mjs';
+import {KEYS,addNotice,readPrefs,readSession,resolvePrefs} from './session.mjs';
+import {commandFor} from './shortcuts.mjs';
+import {symbol} from './icons.mjs';
+import {h,icon,swap,focusKey,arrowKeys} from './dom.mjs';
+import {badge,button,checkbox,divider,field,iconButton,select,toggle} from './components.mjs';
+import {ask,closePopup,launcher,menu,noticeCard,notices,popupOpenFor} from './dialogs.mjs';
+import {appear,play,towards,vanish} from './motion.mjs';
+import {clock} from './format.mjs';
+import {SCOPES,noteList} from './apps/shared.mjs';
+import * as home from './apps/home.mjs';
+import * as workspaces from './apps/workspaces.mjs';
+import * as tasks from './apps/tasks.mjs';
+import * as notes from './apps/notes.mjs';
+import * as agents from './apps/agents.mjs';
+import * as settings from './apps/settings.mjs';
+import {files,orla} from './apps/concepts.mjs';
+
+const $=id=>document.getElementById(id),root=document.documentElement;
+const APPS={tasks,notes,files,agents,orla,settings};
+const DOCK=['launcher','|','home','tasks','notes','files','agents','orla','|','settings'],TABS=['home','tasks','notes','agents','more'];
+const NARROW=704,BACKUP_LIMIT=4_000_000;
+const media=Object.fromEntries(Object.entries({dark:'(prefers-color-scheme: dark)',opaque:'(prefers-reduced-transparency: reduce)',reduced:'(prefers-reduced-motion: reduce)',phone:'(max-width: 767px)'}).map(([k,q])=>[k,matchMedia(q)]));
+const read=key=>{try{return localStorage.getItem(key)}catch{return null}};
+let core,state=fresh(),session={layouts:{},notices:[]},prefs=readPrefs(read(KEYS.prefs),read(KEYS.legacyTheme)),loadError=null,save={ok:true},saveTimer=0,toastTimer=0;
+const frames=new Map();
+const ui={filter:'all',draftTask:'',taskError:null,note:null,editing:null,section:null};
+
+// ---- Context given to every app -------------------------------------------------------------
+const ctx={
+ ui,get state(){return state},get core(){return core},get prefs(){return prefs},get save(){return save},get loadError(){return loadError},
+ get phone(){return media.phone.matches},get effective(){return resolvePrefs(prefs,systemPrefs())},
+ space:()=>state.workspaces[state.selected],now:()=>new Date(),run:command=>run(command),refresh:()=>refresh(),say:text=>{$('live').textContent='';requestAnimationFrame(()=>{$('live').textContent=text})},
+ set(change){Object.assign(ui,change);refresh()},
+ focus:key=>focusKey($('stage'),key),
+ // Structural changes: save at once and draw again.
+ act(change){if(blocked())return false;try{change()}catch(e){notify({tone:'error',title:'That did not work',body:e.message});return false}persist();refresh();return true},
+ // Typing: save shortly after, and leave the field alone.
+ write(change){if(blocked())return;try{change()}catch(e){notify({tone:'error',title:'That did not work',body:e.message});return}clearTimeout(saveTimer);saveTimer=setTimeout(persist,250)},
+ prefer(change){prefs={...prefs,...change};store(KEYS.prefs,prefs);applyPrefs();refresh()},
+};
+const systemPrefs=()=>({dark:media.dark.matches,opaque:media.opaque.matches,reduced:media.reduced.matches});
+function applyPrefs(){const on=ctx.effective;root.dataset.theme=on.theme;root.dataset.material=on.opaque?'opaque':'glass';root.dataset.motion=on.reduced?'reduced':'standard'}
+const store=(key,value)=>{try{localStorage.setItem(key,typeof value==='string'?value:JSON.stringify(value));return true}catch{return false}};
+function blocked(){if(!loadError)return false;notify({tone:'error',title:'Saved data needs attention',body:'Import a backup or start empty before you change anything.',action:{label:'Go to Home',command:'home'}});return true}
+function persist(){
+ clearTimeout(saveTimer);saveTimer=0;if(loadError)return;
+ const ok=store(KEYS.state,state);if(ok===save.ok)return;
+ save={ok};renderStatus();refresh();
+ if(!ok)notify({tone:'error',title:'Changes are not saved',body:'Storage on this device is unavailable. Export a backup to keep your work.',action:{label:'Export backup',command:'export-backup'}});
 }
-boot().catch(e=>{$('runtime').textContent='Runtime unavailable';$('error').textContent='Cannot initialize the verified Blood core: '+e.message;$('error').hidden=false;document.querySelectorAll('button,input,textarea,select').forEach(x=>x.disabled=true)});
+const saveSession=()=>store(KEYS.session,session);
+function download(text,name,type){const url=URL.createObjectURL(new Blob([text],{type})),a=h('a',{href:url,download:name});a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+
+// ---- Layout -----------------------------------------------------------------------------------
+const layout=()=>session.layouts[ctx.space().id]??=wm.freshLayout();
+const stage=()=>({w:$('stage').clientWidth,h:$('stage').clientHeight});
+function setLayout(next,{focus=true,draw=true}={}){
+ const prev=layout();if(next===prev)return;
+ session.layouts[ctx.space().id]=next;saveSession();renderShell(prev,draw);if(focus)focusCurrent();
+}
+function focusCurrent(){
+ const app=wm.active(layout());
+ if(app){const f=frames.get(app);if(!f.el.contains(document.activeElement))f.el.focus({preventScroll:true})}
+ else if(!$(layout().view)?.contains(document.activeElement))$('stage').focus({preventScroll:true});
+}
+const dockItem=app=>$('dock').querySelector(`[data-app="${app}"]`);
+
+// ---- Window frames ---------------------------------------------------------------------------
+function createFrame(app){
+ const{info}=APPS[app],el=h('section',{class:'window','data-app':app,tabindex:'-1','aria-label':info.title}),bar=h('header',{class:'title-bar'}),content=h('div',{class:'window-content'});
+ el.append(bar,content,...['n','s','e','w','ne','nw','se','sw'].map(dir=>h('div',{class:'resize','data-dir':dir,'aria-hidden':'true'})));
+ el.addEventListener('pointerdown',()=>activate(app),true);el.addEventListener('focusin',()=>activate(app));
+ el.addEventListener('contextmenu',e=>{if(ctx.phone||e.target.closest('input,textarea,a,.document'))return;e.preventDefault();const box=e.target.getBoundingClientRect();windowMenu(app,e.clientX||box.x,e.clientY||box.bottom)});
+ bar.addEventListener('dblclick',e=>{if(!ctx.phone&&!e.target.closest('button'))setLayout(wm.toggleMax(layout(),app))});
+ bar.addEventListener('pointerdown',e=>{if(!e.target.closest('button'))drag(e,app,null)});
+ el.querySelectorAll('.resize').forEach(x=>x.addEventListener('pointerdown',e=>drag(e,app,x.dataset.dir)));
+ $('windows').append(el);return{el,bar,content,narrow:null};
+}
+function activate(app){if(wm.active(layout())!==app&&layout().view==='windows')setLayout(wm.focus(layout(),app),{focus:false,draw:false})}
+function windowMenu(app,x,y){
+ const win=wm.find(layout(),app),tile=wm.canTile(stage());
+ menu({label:`${APPS[app].info.title} window`,anchor:frames.get(app).bar.querySelector('.window-icon'),x,y,items:[
+  {label:'Place on the left',icon:'display',disabled:!tile,run:()=>run('tile-left',app)},{label:'Place on the right',icon:'display',disabled:!tile,run:()=>run('tile-right',app)},{label:'Side by side with next',icon:'grid',disabled:!tile||wm.visible(layout()).length<2,run:()=>run('tile-pair',app)},
+  {label:win.mode==='max'?'Restore':'Maximize',icon:'maximize',run:()=>run('toggle-max',app)},{label:'Default size',icon:'display',disabled:win.mode==='default',run:()=>setLayout(wm.tile(layout(),app,'default'))},'-',
+  {label:'Minimize',icon:'minimize',run:()=>run('minimize',app)},{label:'Close',icon:'close',run:()=>run('close-window',app)}]});
+}
+function drag(e,app,dir){
+ if(e.button!==0||ctx.phone)return;
+ const size=stage(),win=wm.find(layout(),app),from=wm.rectOf(win,size),el=frames.get(app).el,target=e.currentTarget,origin=$('stage').getBoundingClientRect(),x0=e.clientX,y0=e.clientY;
+ let rect=null,snap=null,start=from;target.setPointerCapture(e.pointerId);
+ const move=ev=>{
+  const dx=ev.clientX-x0,dy=ev.clientY-y0;if(!rect&&Math.hypot(dx,dy)<4)return;
+  if(!rect&&!dir&&win.mode!=='free'){const w=Math.min(from.w,Math.round(size.w*.6)),hgt=Math.min(from.h,Math.round(size.h*.8));start={x:x0-origin.x-w*((x0-origin.x-from.x)/from.w),y:from.y,w,h:hgt}}
+  document.body.classList.add('is-dragging');
+  rect=wm.clampRect(dir?wm.resizeRect(start,dir,dx,dy):{...start,x:start.x+dx,y:start.y+dy},size);position(el,rect);drawBody(app,rect.w);
+  snap=dir?null:wm.snapTarget(ev.clientX-origin.x,ev.clientY-origin.y,size);$('snap').hidden=!snap;if(snap)position($('snap'),wm.rectOf({mode:snap},size));
+ };
+ const end=commit=>{target.removeEventListener('pointermove',move);target.removeEventListener('pointerup',up);target.removeEventListener('pointercancel',cancel);removeEventListener('keydown',key,true);document.body.classList.remove('is-dragging');$('snap').hidden=true;if(!rect)return;
+  if(!commit){position(el,from);drawBody(app,from.w);return}
+  setLayout(snap?wm.tile(wm.place(layout(),app,start),app,snap):wm.place(layout(),app,rect),{focus:false})};
+ const up=()=>end(true),cancel=()=>end(false),key=ev=>{if(ev.key==='Escape'){ev.preventDefault();ev.stopPropagation();end(false)}};
+ target.addEventListener('pointermove',move);target.addEventListener('pointerup',up);target.addEventListener('pointercancel',cancel);addEventListener('keydown',key,true);
+}
+const position=(el,r)=>Object.assign(el.style,{left:r.x+'px',top:r.y+'px',width:r.w+'px',height:r.h+'px'});
+
+// ---- Drawing ---------------------------------------------------------------------------------
+// Draws the inside of one window. With a width, it only draws when the layout crosses the narrow limit.
+function drawBody(app,width){
+ const f=frames.get(app),phone=ctx.phone,narrow=phone||(width??wm.rectOf(wm.find(layout(),app),stage()).w)<NARROW;
+ if(width!=null&&f.narrow===narrow)return;
+ f.narrow=narrow;const{info,view}=APPS[app],out=view(ctx,{narrow}),win=wm.find(layout(),app),title=out.title??info.title;
+ f.el.setAttribute('aria-label',title);f.el.classList.toggle('is-narrow',narrow);
+ if(phone){const head=out.header??{title:info.title,actions:[]};
+  swap(f.bar,head.back&&iconButton({label:head.back.label,icon:'back',key:head.back.key,onClick:head.back.run}),h('h1',null,head.title),...head.actions.map(a=>iconButton({...a,key:'tool:'+a.icon,onClick:()=>run(a.command)})));
+ }else swap(f.bar,iconButton({label:`${title}: window menu`,icon:info.icon,key:'window-menu',attrs:{class:'icon-btn window-icon','aria-haspopup':'menu','aria-expanded':'false','data-tip':null},onClick:e=>{if(popupOpenFor(e.currentTarget)){closePopup();return}const b=e.currentTarget.getBoundingClientRect();windowMenu(app,b.x,b.bottom+4)}}),h('h1',null,title),
+  h('div',{class:'window-controls'},iconButton({label:'Minimize',icon:'minimize',key:'min',onClick:()=>run('minimize',app)}),iconButton({label:win?.mode==='max'?'Restore':'Maximize',icon:'maximize',key:'max',onClick:()=>run('toggle-max',app)}),iconButton({label:'Close',icon:'close',key:'close',onClick:()=>run('close-window',app)})));
+ swap(f.content,out.side,out.body);
+}
+// Draws views, window positions, dock and tab bar. It animates only what changed since prev.
+function renderShell(prev,draw=true){
+ const l=layout(),phone=ctx.phone,size=stage(),top=wm.active(l),shown=new Set(l.view==='windows'?(phone?[top]:wm.visible(l).map(w=>w.app)):[]),speed=prev&&prev.view!=='windows'?'slow':'quick';
+ document.body.dataset.view=l.view;
+ for(const id of ['home','workspaces','more']){const el=$(id),on=id===l.view;if(on&&(el.hidden||draw))drawView(id);if(on&&el.hidden&&prev){el.hidden=false;appear(el,'quick')}el.hidden=!on}
+ l.windows.forEach((win,i)=>{
+  const isNew=!frames.has(win.app);if(isNew)frames.set(win.app,createFrame(win.app));
+  const f=frames.get(win.app),el=f.el,on=shown.has(win.app),was=!isNew&&!el.hidden&&!el.inert,rect=wm.rectOf(win,size),old=was?el.getBoundingClientRect():null,modeChanged=was&&prev&&wm.find(prev,win.app)?.mode!==win.mode;
+  el.style.zIndex=i+1;el.classList.toggle('is-active',win.app===top);
+  if(on){
+   if(draw||!was)drawBody(win.app);else drawBody(win.app,rect.w);
+   if(!document.body.classList.contains('is-dragging'))position(el,rect);el.hidden=false;el.inert=false;
+   if(!was&&prev)(wm.find(prev,win.app)?.min&&!phone?towards(el,dockItem(win.app),false):appear(el,phone?'quick':speed));
+   else if(modeChanged&&old&&!phone){const o=$('stage').getBoundingClientRect();play(el,[{left:old.x-o.x+'px',top:old.y-o.y+'px',width:old.width+'px',height:old.height+'px'},{left:rect.x+'px',top:rect.y+'px',width:rect.w+'px',height:rect.h+'px'}],'base')}
+  }else if(was)leave(win.app,win.min&&prev&&!phone);
+  else if(isNew){el.hidden=true}
+ });
+ for(const[app,f]of frames)if(!wm.find(l,app)){if(f.el.hidden||!prev){f.el.remove();frames.delete(app)}else if(!f.el.inert)leave(app,false)}
+ for(const b of $('dock').querySelectorAll('[data-app]')){const app=b.dataset.app;if(app==='launcher')continue;const current=app==='home'?l.view==='home':app===top,open=app==='home'||Boolean(wm.find(l,app));
+  b.toggleAttribute('data-open',open);current?b.setAttribute('aria-current','true'):b.removeAttribute('aria-current');b.setAttribute('aria-label',itemLabel(app)+(app!=='home'&&open?', open':''))}
+ const tab=l.view==='home'?'home':TABS.includes(top)?top:'more';for(const b of $('tab-bar').children)b.dataset.app===tab?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current');
+ document.title=`${top?APPS[top].info.title+' · ':''}${ctx.space().title} — SILEXARA OS`;
+}
+function leave(app,toDock){
+ const f=frames.get(app);f.el.inert=true;
+ (toDock?towards(f.el,dockItem(app),true):vanish(f.el)).then(()=>{if(!f.el.inert)return;f.el.hidden=true;if(!wm.find(layout(),app)){f.el.remove();if(frames.get(app)===f)frames.delete(app)}});
+}
+function drawView(id){
+ if(id==='home')swap($('home'),home.view(ctx));
+ else if(id==='workspaces')swap($('workspaces'),workspaces.view(ctx));
+ else{const row=(name,label,detail,command)=>h('button',{type:'button',class:'result','data-key':'more:'+name+label,onClick:()=>run(command)},icon(name),h('span',{class:'strong'},label),h('span',{class:'muted'},detail));
+  swap($('more'),h('header',{class:'title-bar'},h('h1',null,'More'),iconButton({label:'Search',icon:'search',key:'more-search',onClick:()=>run('launcher')})),h('div',{class:'rows'},h('div',{class:'row-list'},row('files','Files','Concept','open:files'),row('orla','Orla','Concept','open:orla'),row('workspaces','Workspaces',`${ctx.space().title} is open`,'workspaces'),row('settings','Settings','Theme, comfort, data','open:settings')),divider(),h('p',{class:'caption'},'Commands'),h('div',{class:'row-list'},row('plus','New task','Command','new-task'),row(ctx.effective.theme==='dark'?'sun':'moon','Switch theme','Command','toggle-theme'))));}
+}
+const itemLabel=app=>app==='home'?'Home':app==='launcher'?'Launcher':app==='more'?'More':APPS[app].info.title+(APPS[app].info.concept?', concept':'');
+function renderStatus(){$('save-status').replaceChildren(loadError?badge({label:'Data not readable',icon:'error',tone:'error'}):save.ok?badge({label:'Saved locally',icon:'database'}):badge({label:'Not saved',icon:'error',tone:'error'}))}
+function renderBar(){
+ $('ws-name').textContent=ctx.space().title;const now=ctx.now(),time=$('clock');time.textContent=clock(now);time.dateTime=clock(now);
+ const unread=session.notices.filter(n=>!n.read).length;$('bell').toggleAttribute('data-unread',unread>0);$('bell').setAttribute('aria-label',unread?`Notifications, ${unread} unread`:'Notifications');
+}
+function refresh(){renderBar();renderShell(null)}
+
+// ---- Notices ---------------------------------------------------------------------------------
+function notify(n){
+ const item={...n,id:crypto.randomUUID(),at:ctx.now().getTime(),read:false};session.notices=addNotice(session.notices,item);saveSession();renderBar();ctx.say(`${n.title}. ${n.body}`);
+ clearTimeout(toastTimer);const hide=()=>{clearTimeout(toastTimer);const node=$('toast').firstElementChild;if(node&&!node.inert){node.inert=true;vanish(node).then(()=>{if(node.inert)node.remove()})}},drop=()=>{hide();session.notices=session.notices.filter(x=>x.id!==item.id);saveSession();renderBar()};
+ const card=noticeCard(item,{now:ctx.now(),onDismiss:()=>{drop();focusCurrent()},onAction:()=>{drop();run(item.action.command)}}),arm=()=>{clearTimeout(toastTimer);toastTimer=setTimeout(()=>card.matches(':hover,:focus-within')?arm():hide(),8000)};
+ $('toast').replaceChildren(card);appear(card);arm();
+}
+function toggleNotices(){
+ if(popupOpenFor($('bell'))){closePopup();return}
+ clearTimeout(toastTimer);$('toast').replaceChildren();
+ notices({list:session.notices,anchor:$('bell'),now:ctx.now(),onDismiss:id=>{session.notices=session.notices.filter(n=>n.id!==id);saveSession();renderBar();return session.notices},onClear:()=>{session.notices=[];saveSession();renderBar();return[]},onAction:n=>{session.notices=session.notices.filter(x=>x.id!==n.id);saveSession();renderBar();run(n.action.command)}});
+ session.notices=session.notices.map(n=>({...n,read:true}));saveSession();renderBar();
+}
+
+// ---- Dialogs ---------------------------------------------------------------------------------
+const pace=()=>layout().view==='windows'?'quick':'slow';
+function newWorkspaceDialog(){
+ if(blocked())return;
+ ask({title:'New workspace',body:'It starts empty and stays on this device.',confirm:'Create workspace',duration:pace(),
+  build:(error,old)=>field({label:'Name',key:'ws-name',name:'title',maxlength:120,required:true,value:old?.title,error:error?.message}),
+  onConfirm(form){const title=form.elements.title.value;if(!title.trim())return{key:'ws-name',message:'Enter a name to create the workspace.'};
+   const stay=layout().view==='workspaces';resetUi();if(ctx.act(()=>{newWorkspace(state,title);session.layouts[ctx.space().id]={view:stay?'workspaces':'home',windows:[]};saveSession()}))ctx.say(`${title.trim()} is the current workspace`)}});
+}
+function registerDialog(){
+ if(blocked())return;
+ ask({title:'Register agent',body:'This saves a local record. It does not sign in, install or connect anything.',confirm:'Register agent',duration:pace(),
+  build:(error,old)=>[field({label:'Name',key:'agent-name',name:'title',maxlength:120,required:true,placeholder:'Local model',value:old?.title,error:error?.key==='agent-name'?error.message:null}),select({label:'Type',key:'agent-kind',name:'kind',options:agents.KINDS,value:old?.kind??'Local model'}),
+   h('fieldset',{class:'field fieldset'},h('legend',null,'May ask to read'),SCOPES.map(s=>checkbox({label:s.label,key:'grant-'+s.bit,name:'grant'+s.bit,checked:!old||Boolean(old['grant'+s.bit])})),error?.key==='grant-1'&&h('div',{class:'helper is-error'},icon('error',16),error.message))],
+  onConfirm(form){const f=form.elements,grant=SCOPES.reduce((sum,s)=>sum|(f['grant'+s.bit].checked?s.bit:0),0);if(!f.title.value.trim())return{key:'agent-name',message:'Enter a name to register the agent.'};if(!grant)return{key:'grant-1',message:'Choose at least one source.'};
+   ctx.act(()=>{registerAgent(state,f.title.value,f.kind.value,grant);ctx.say('Agent registered. It is not connected.')})}});
+}
+function draftDialog(){
+ if(blocked())return;if(!state.agents.length){registerDialog();return}
+ ask({title:'Draft a mission',body:'You review its access before it can be queued. Nothing runs in this preview.',confirm:'Create draft',duration:pace(),
+  build:(error,old)=>[field({label:'Request',key:'mission-title',name:'title',maxlength:2000,required:true,multiline:true,placeholder:'Describe the work',value:old?.title,error:error?.message}),select({label:'Agent',key:'mission-agent',name:'agent',options:state.agents.map(a=>({value:a.id,label:a.name})),value:old?.agent??state.agents[0].id})],
+  onConfirm(form){const title=form.elements.title.value,agent=state.agents.find(a=>a.id===form.elements.agent.value);if(!title.trim())return{key:'mission-title',message:'Describe the work to create the draft.'};
+   const first=agent.scope&1||agent.scope&2;if(!first)return{key:'mission-title',message:`${agent.name} was not granted any source. Register it again with access.`};
+   if(ctx.act(()=>createMission(state,title,agent.name,agent.scope,first,core))){setLayout(wm.open(layout(),'agents'));notify({tone:'info',title:'Mission ready for review',body:`${title.trim().slice(0,120)}. Draft only, nothing has run.`,action:{label:'Open',command:'open:agents'}})}}});
+}
+function reviewDialog(id){
+ const m=ctx.space().missions.find(x=>x.id===id);if(!m||m.status!==0||blocked())return;let scope=m.scope&3;
+ const rows=h('div',{class:'scopes'}),short=m.title.length>60?m.title.slice(0,60)+'…':m.title;
+ const draw=()=>swap(rows,...SCOPES.map(s=>{const allowed=(m.granted&s.bit)>0,on=(scope&s.bit)>0,label=s.bit===1?`Notes in ${ctx.space().title}`:s.label;return h('div',{class:'scope-row'+(on?' is-on':'')+(allowed?'':' is-off')},icon(s.icon),h('div',null,h('p',{class:'strong'},label),h('p',{class:'caption'},!allowed?'Not granted to this agent':on?'Allowed':'Not allowed')),toggle({label,key:'scope-'+s.bit,on,disabled:!allowed,onChange:v=>{scope=v?scope|s.bit:scope&~s.bit;draw()}}))}),
+  h('div',{class:'scope-row is-off'},icon('files'),h('div',null,h('p',{class:'strong'},'Files'),h('p',{class:'caption'},'Unavailable')),toggle({label:'Files',key:'scope-files',on:false,disabled:true})));
+ draw();
+ ask({title:`Review "${short}"`,body:`Check what ${m.provider} could read. Approving the review does not run the mission.`,confirm:'Approve review',cancel:'Keep as draft',duration:pace(),
+  build:error=>[rows,error&&h('div',{class:'helper is-error',role:'alert'},icon('error',16),error.message)].filter(Boolean),
+  onConfirm(){if(!scope)return{key:'scope-1',message:'Allow at least one source, or keep it as a draft.'};if(ctx.act(()=>{setMissionScope(state,id,scope,core);reviewMission(state,id,0,core)})){ctx.say('Reviewed. Nothing has run.');ctx.focus('mission:'+id)}}});
+}
+function deleteNoteDialog(id){
+ const note=ctx.space().notes.find(n=>n.id===id);if(!note||blocked())return;
+ ask({title:`Delete "${noteTitle(note.body)}"?`,body:'The note is removed from this device. Export it first if you may need it.',confirm:'Delete note',cancel:'Keep note',danger:true,icon:'trash',
+  onConfirm(){let next;if(ctx.act(()=>{next=deleteNote(state,id);ui.editing=null;ui.note=ctx.phone?null:next})){ctx.say('Note deleted');setTimeout(()=>{if(!(next&&ctx.focus('note:'+next)))ctx.focus('new-note')||focusCurrent()})}}});
+}
+async function importFile(file){
+ const fail=(body)=>notify({tone:'error',title:'Backup not imported',body:body+' Your current data was not changed.',action:{label:'Choose file',command:'import-backup'}});
+ if(!file)return;if(file.size>BACKUP_LIMIT)return fail('The file is over 4 MB.');
+ let incoming;try{incoming=validate(JSON.parse(await file.text()))}catch(e){return fail(e instanceof SyntaxError?'The file is not valid JSON.':e.message)}
+ ask({title:'Replace this workspace data?',body:`The backup has ${incoming.workspaces.length===1?'1 workspace':incoming.workspaces.length+' workspaces'} and replaces every workspace on this device. Export the current data first if you need it.`,confirm:'Replace data',cancel:'Keep current data',danger:true,duration:pace(),
+  onConfirm(){if(!leaveRecovery())return;state=incoming;resetUi();persist();refresh();renderStatus();notify({tone:'success',title:'Backup imported',body:'Every workspace on this device was replaced.'})}});
+}
+// Keeps a copy of unreadable data before anything is written over it.
+function leaveRecovery(){
+ if(!loadError)return true;
+ if(!store(KEYS.recovery,loadError.raw)){notify({tone:'error',title:'Could not keep a copy',body:'Save the unreadable data to a file first, then try again.',action:{label:'Save file',command:'export-recovery'}});return false}
+ loadError=null;return true;
+}
+const resetUi=()=>Object.assign(ui,{filter:'all',draftTask:'',taskError:null,note:null,editing:null});
+
+// ---- Commands --------------------------------------------------------------------------------
+function launcherItems(){
+ const app=id=>({label:APPS[id].info.title,detail:APPS[id].info.detail,icon:APPS[id].info.icon,run:()=>run('open:'+id)}),cmd=(label,name,command,more={})=>({label,detail:'Command',icon:name,run:()=>run(command),...more});
+ return[{label:'Home',detail:'Today in this workspace',icon:'home',featured:true,run:()=>run('home')},{...app('tasks'),featured:true},{...app('notes'),featured:true},{...app('agents'),featured:true,keywords:'missions'},app('files'),{...app('orla'),keywords:'browser web'},{...app('settings'),keywords:'system preferences'},
+  cmd('New task','plus','new-task'),cmd('New note','edit','new-note'),cmd('New workspace','plus','new-workspace',{featured:true}),cmd('Draft a mission','agents','draft-mission'),
+  {label:'Notifications',detail:'Show recent',icon:'bell',run:toggleNotices},{label:'All workspaces',detail:'Switch or create',icon:'workspaces',run:()=>run('workspaces')},
+  cmd('Switch theme',ctx.effective.theme==='dark'?'sun':'moon','toggle-theme',{featured:true,keywords:'dark light appearance'}),
+  ...state.workspaces.map((w,i)=>({label:w.title,detail:i===state.selected?'Current workspace':'Workspace',icon:'display',run:()=>run('workspace:'+i)})),
+  {label:'Keyboard',detail:'All shortcuts',icon:'keyboard',run:()=>run('settings:keyboard')},{label:'Export backup',detail:'One JSON file',icon:'download',run:()=>run('export-backup')},{label:'Import backup',detail:'Data and privacy',icon:'shield',run:()=>run('settings:data')}];
+}
+const COMMANDS={
+ launcher(){closePopup(false);launcher({items:launcherItems(),duration:pace()})},
+ home(){setLayout(wm.show(layout(),'home'))},workspaces(){setLayout(wm.show(layout(),'workspaces'))},more(){setLayout(wm.show(layout(),'more'))},
+ open(app){const was=wm.active(layout());if(app==='settings'&&ctx.phone&&was!=='settings')ui.section=null;if(app==='notes'&&ctx.phone&&was!=='notes')ui.note=null;setLayout(wm.open(layout(),app))},
+ settings(section){ui.section=section;const l=wm.open(layout(),'settings');setLayout(l);refresh();frames.get('settings').el.focus({preventScroll:true})},
+ workspace(index){const i=Number(index);if(i===state.selected){if(layout().view==='workspaces')run('home');return}if(i>=state.workspaces.length||blocked())return;
+  const from=document.activeElement;resetUi();changeWorkspace(state,i,core);const l=layout();if(['workspaces','more'].includes(l.view))session.layouts[ctx.space().id]=wm.show(l,wm.visible(l).length?'windows':'home');persist();saveSession();refresh();ctx.say(`${ctx.space().title} is the current workspace`);if(!from?.isConnected||from.closest('#stage'))focusCurrent()},
+ 'new-workspace':newWorkspaceDialog,'register-agent':registerDialog,'draft-mission':draftDialog,'review-mission':reviewDialog,'delete-note':deleteNoteDialog,
+ 'queue-mission'(id){if(ctx.act(()=>reviewMission(state,id,1,core))){notify({tone:'info',title:'Queued on this device',body:'It stays here until an agent is connected. Nothing has run.'});focusCurrent()}},
+ 'new-task'(){if(blocked())return;setLayout(wm.open(layout(),'tasks'));ctx.focus('task-title')},
+ 'new-note'(){if(blocked())return;ctx.act(()=>{const n=createNote(state,ctx.now().getTime());ui.note=n.id;ui.editing=n.id});setLayout(wm.open(layout(),'notes'));ctx.focus('note-editor')},
+ 'edit-note'(id){ctx.set({note:id,editing:id});ctx.focus('note-editor')},
+ 'preview-note'(){ctx.set({editing:null});ctx.focus('tool:edit')},
+ 'export-note'(id){const n=noteList(ctx.space()).find(x=>x.id===id);if(!n)return;const name=noteTitle(n.body).toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,60)||'note';download(n.body,name+'.md','text/markdown;charset=utf-8');notify({tone:'success',title:'Note exported',body:`${name}.md was sent to your downloads.`})},
+ 'export-backup'(){if(blocked())return;if(saveTimer)persist();download(JSON.stringify(validate(state),null,2),'silexara-backup.json','application/json');notify({tone:'success',title:'Backup exported',body:'silexara-backup.json was sent to your downloads.'})},
+ 'import-backup'(){$('import-file').click()},
+ 'export-recovery'(){if(loadError)download(loadError.raw,'silexara-unreadable-data.txt','text/plain;charset=utf-8')},
+ 'start-empty'(){ask({title:'Start empty?',body:'You begin with a new workspace. A copy of the unreadable data stays on this device.',confirm:'Start empty',danger:true,onConfirm(){if(!leaveRecovery())return;state=fresh();persist();refresh();renderStatus()}})},
+ 'toggle-theme'(){ctx.prefer({theme:ctx.effective.theme==='dark'?'light':'dark'});ctx.say(`${ctx.effective.theme==='dark'?'Dark':'Light'} theme`)},
+ notifications:toggleNotices,
+ 'next-window'(){setLayout(wm.cycle(layout(),1))},'previous-window'(){setLayout(wm.cycle(layout(),-1))},
+ 'tile-left':app=>onWindow(app,(l,a)=>wm.tile(l,a,'left')),'tile-right':app=>onWindow(app,(l,a)=>wm.tile(l,a,'right')),'tile-pair':app=>onWindow(app,(l,a)=>wm.tilePair(wm.focus(l,a))),
+ 'toggle-max':app=>onWindow(app,wm.toggleMax),minimize:app=>onWindow(app,wm.minimize),'close-window':app=>onWindow(app,wm.close),
+};
+function onWindow(app,change){const target=app&&wm.find(layout(),app)?app:wm.active(layout());if(!target||ctx.phone)return;setLayout(change(layout(),target))}
+function run(command,arg){const[name,...rest]=command.split(':');COMMANDS[name]?.(rest.length?rest.join(':'):arg)}
+
+// ---- Start -----------------------------------------------------------------------------------
+async function loadCore(){
+ const source=window.PERSONAL_OS_WASM?Uint8Array.from(atob(window.PERSONAL_OS_WASM),c=>c.charCodeAt(0)):await(await fetch('./core.wasm')).arrayBuffer();
+ const c=(await WebAssembly.instantiate(source,{})).instance.exports;c.__wasm_call_ctors?.();
+ if(c.task_next(0,1)!==1||!c.can_route(3,1)||c.can_route(1,2)||c.mission_next(0,1)!==255||c.valid_workspace(1,1))throw new Error('Core integrity check failed.');
+ return c;
+}
+function loadState(){
+ const raw=read(KEYS.state)??read(KEYS.legacyState);if(!raw)return;
+ try{state=validate(JSON.parse(raw))}catch(e){loadError={raw,message:e.message}}
+}
+function buildChrome(){
+ $('brand').innerHTML=symbol;$('ws-chevron').append(icon('chevron-down',16));$('command-icon').append(icon('search',16));$('phone-search').append(icon('search'));$('bell').append(icon('bell'));
+ const item=(app,cls,size)=>h('button',{type:'button',class:cls,'data-app':app,'aria-label':cls==='tab-item'?null:itemLabel(app),'data-tip':cls==='tab-item'?null:itemLabel(app),'aria-haspopup':app==='launcher'?'dialog':null,onClick:()=>run(app==='launcher'||app==='home'||app==='more'?app:'open:'+app)},cls==='tab-item'?[icon(app==='more'?'launcher':app,size),h('span',null,itemLabel(app))]:[h('span',{class:'dock-tile'},icon(app,size)),h('span',{class:'dock-dot'})]);
+ $('dock').append(...DOCK.map(x=>x==='|'?h('span',{class:'dock-divider','aria-hidden':'true'}):item(x,'dock-item',24)));arrowKeys($('dock'),'.dock-item',{horizontal:true,roving:true});
+ $('tab-bar').append(...TABS.map(x=>item(x,'tab-item',24)));
+ $('brand').addEventListener('click',()=>run('home'));$('command').addEventListener('click',()=>run('launcher'));$('phone-search').addEventListener('click',()=>run('launcher'));$('bell').addEventListener('click',toggleNotices);
+ $('ws-switch').addEventListener('click',e=>{if(popupOpenFor(e.currentTarget)){closePopup();return}const b=e.currentTarget.getBoundingClientRect();
+  menu({label:'Workspaces',anchor:e.currentTarget,x:Math.max(16,b.x-4),y:b.bottom+(ctx.phone?4:12),items:[...state.workspaces.slice(0,9).map((w,i)=>({label:w.title,icon:i===state.selected?'check':'display',checked:i===state.selected,hint:i===state.selected?'Current':`Ctrl ${i+1}`,run:()=>run('workspace:'+i)})),'-',{label:'All workspaces',icon:'grid',hint:'Ctrl Up',run:()=>run('workspaces')},{label:'New workspace',icon:'plus',hint:'Alt Shift N',run:()=>run('new-workspace')}]})});
+ $('import-file').addEventListener('change',async e=>{const file=e.target.files[0];e.target.value='';await importFile(file)});
+}
+function tooltips(){
+ const tip=$('tip');let timer=0;const hide=()=>{clearTimeout(timer);tip.hidden=true};
+ const show=el=>{tip.textContent=el.dataset.tip;tip.hidden=false;const a=el.getBoundingClientRect(),b=tip.getBoundingClientRect(),above=a.top>innerHeight/2;tip.style.left=Math.max(8,Math.min(a.x+a.width/2-b.width/2,innerWidth-b.width-8))+'px';tip.style.top=(above?a.top-b.height-8:a.bottom+8)+'px'};
+ document.addEventListener('pointerover',e=>{hide();const el=e.target.closest?.('[data-tip]');if(el&&e.pointerType==='mouse')timer=setTimeout(()=>el.isConnected&&show(el),500)});
+ document.addEventListener('focusin',e=>{hide();if(e.target.matches?.('[data-tip]:focus-visible'))show(e.target)});document.addEventListener('focusout',hide);document.addEventListener('pointerdown',hide,true);document.addEventListener('keydown',e=>{if(e.key==='Escape')hide()},true);
+}
+function keyboard(e){
+ if(e.defaultPrevented||e.isComposing||document.querySelector('dialog:modal'))return;
+ if(e.key==='Escape'){if(closePopup()||$('toast').firstElementChild){e.preventDefault();$('toast').replaceChildren()}return}
+ const t=e.target,multiline=t.matches?.('textarea'),editable=multiline||t.matches?.('input:not([type=checkbox]),select'),command=commandFor(e,{editable,multiline,singleKeys:prefs.singleKeys&&!t.closest?.('.menu')});
+ if(!command)return;e.preventDefault();closePopup(false);run(command);
+}
+async function boot(){
+ applyPrefs();buildChrome();
+ core=await loadCore();loadState();session=readSession(read(KEYS.session));
+ const ids=new Set(state.workspaces.map(w=>w.id));if(!loadError)for(const id of Object.keys(session.layouts))if(!ids.has(id))delete session.layouts[id];
+ if(!loadError)persist();renderStatus();refresh();tooltips();
+ document.addEventListener('keydown',keyboard);
+ const tick=()=>{renderBar();setTimeout(tick,60_000-Date.now()%60_000)};setTimeout(tick,60_000-Date.now()%60_000);
+ new ResizeObserver(()=>{for(const w of layout().windows){const f=frames.get(w.app);if(f&&!f.el.hidden){const r=wm.rectOf(w,stage());position(f.el,r);if(!ctx.phone)drawBody(w.app,r.w)}}}).observe($('stage'));
+ media.phone.addEventListener('change',()=>{if(!ctx.phone&&layout().view==='more')session.layouts[ctx.space().id]=wm.show(layout(),'home');closePopup(false);refresh()});
+ for(const k of ['dark','opaque','reduced'])media[k].addEventListener('change',()=>{applyPrefs();refresh()});
+ addEventListener('pagehide',()=>{if(saveTimer)persist()});document.addEventListener('visibilitychange',()=>{if(document.hidden&&saveTimer)persist()});
+ // Another tab saved. Take its version so that this tab does not write over it.
+ addEventListener('storage',e=>{if(e.key===KEYS.state&&e.newValue&&!loadError){try{state=validate(JSON.parse(e.newValue));clearTimeout(saveTimer);saveTimer=0;refresh()}catch{}}if(e.key===KEYS.prefs){prefs=readPrefs(e.newValue,null);applyPrefs();refresh()}});
+ root.dataset.ready='true';
+}
+// Without a verified core there are no policies, so nothing opens.
+boot().catch(e=>{$('fatal').textContent='Silexara could not start its verified core, so nothing was opened or changed. '+e.message;$('fatal').hidden=false;$('home').hidden=true;document.querySelectorAll('button,input,textarea,select').forEach(x=>{x.disabled=true});console.error(e)});

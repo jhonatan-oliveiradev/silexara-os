@@ -1,0 +1,36 @@
+# ADR-003: desktop shell, windows and state version 2
+Date: 2027-01-02. Status: implemented in the 0.3 preview, waiting for review.
+
+## Context
+Design System v0.4 replaces the single page of 0.2 with a desktop: menu bar, dock, launcher and windows. The Blood core and the 0.2 flows had to keep working.
+
+## Decisions
+1. **The core is unchanged.** `core.wasm` is byte-identical to 0.2. Blood still decides task steps, workspace changes, mission access and mission steps. If its integrity check fails, nothing opens.
+2. **No framework, no dependency.** Plain ES modules. Rules are pure modules tested in Node (`windows`, `shortcuts`, `session`, `markdown`, `state`), drawing is separate. The build packs everything in one offline file, with a content security policy that blocks connections.
+3. **Windows are data.** A layout is `{view, windows}`, with one window per app, saved per workspace. It lives outside the backup, because it is comfort and not user data. A damaged layout is dropped, never an error.
+4. **Every drag has another way.** The window menu (title icon, right click or Shift F10) places, maximizes and minimizes.
+5. **State version 2 adds a list of notes.** The single note of 0.2 remains as the Scratchpad. Version 1 data and backups are migrated. The 0.2 storage key is left as it was, so 0.2 still opens with its own data.
+6. **Unreadable data is never written over** without a copy in `silexara:state:recovery`. Import validates first, then asks.
+7. **Files and Orla stay concepts.** They open a labelled explanation instead of the sample content drawn in Figma.
+
+## Where the code differs from Figma, on purpose
+| Figma | Code | Reason |
+| --- | --- | --- |
+| Ctrl N, Alt Tab | Alt Shift N, F6 (Alt Tab also works where it arrives) | The browser and the system keep those keys |
+| Eye icon while reading a note | Pencil while reading, eye while editing | The icon shows what the button does next |
+| No agent registration once agents exist | Register agent button next to the list | 0.2 could register more than one |
+| Register agent asks name and type | Also asks which sources it may read | Keeps the 0.2 permission step |
+| Tasks side by side has no form or filter | Form and filter stay | Otherwise tasks could not be added there |
+| Three filters on phone | Four, with In progress | Same states on every size |
+| Files and Orla with sample content | Labelled concept | Decision 7 |
+| Long task titles are cut | They wrap | The full text must be readable |
+| "Good morning" at 12:24, three open tasks | "Good afternoon", four | Both come from the real clock and data |
+| Keyboard page with seven shortcuts | All shortcuts, and a switch for single keys | WCAG 2.1.4 |
+
+## Known limits
+- Tasks cannot be renamed or deleted, workspaces cannot be renamed or deleted, and a mission cannot be discarded. 0.2 had the same limits and the design has no screen for them.
+- Lock screen and first use are not designed, so they are not here.
+- Two tabs follow each other, but the last save wins if both are edited at the same moment.
+- Not tested with a screen reader, nor in Firefox or Safari.
+- The interface is in English, as in 0.2 and in the design.
+- The wordmark is not used, because it is not approved. Only the approved Strike symbol is.

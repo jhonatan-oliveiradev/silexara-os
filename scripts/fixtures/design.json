@@ -1,0 +1,145 @@
+{
+ "version": 2,
+ "selected": 0,
+ "workspaces": [
+  {
+   "id": "personal",
+   "title": "Personal",
+   "note": "Flint is quiet until it is struck. Keep one Ember action per view.",
+   "tasks": [
+    {
+     "id": "p1",
+     "title": "Review the icon atlas",
+     "status": 1
+    },
+    {
+     "id": "p2",
+     "title": "Approve Ember tokens",
+     "status": 0
+    },
+    {
+     "id": "p3",
+     "title": "Write the release note",
+     "status": 0
+    },
+    {
+     "id": "p4",
+     "title": "Test the launcher with a keyboard",
+     "status": 0
+    },
+    {
+     "id": "p5",
+     "title": "Name the project",
+     "status": 2
+    },
+    {
+     "id": "p6",
+     "title": "Export a backup",
+     "status": 2
+    }
+   ],
+   "notes": [
+    {
+     "id": "n1",
+     "body": "# Flint and Ember\n\nFlint is quiet until it is struck. The interface works the same way: black, white and neutral surfaces, then one Ember mark where a decision is needed.\n\n## Rules\n\nOne primary action per view.\nGlass only where something floats.\nStatus in words first, color second.\n\n```\n# Flint and Ember\nsaved as plain Markdown\n```\n",
+     "updated": 1798805400000
+    },
+    {
+     "id": "n2",
+     "body": "# Launcher ideas\n\nCommands first, then apps. Keep the list short enough to read without scrolling.",
+     "updated": 1798729200000
+    },
+    {
+     "id": "n3",
+     "body": "# Release note 0.2\n\nWhat changed and what did not.",
+     "updated": 1798470000000
+    }
+   ],
+   "missions": []
+  },
+  {
+   "id": "studio",
+   "title": "Studio",
+   "note": "Flint is quiet until it is struck. Keep one Ember action per view.",
+   "tasks": [
+    {
+     "id": "s1",
+     "title": "Review the icon atlas",
+     "status": 1
+    },
+    {
+     "id": "s2",
+     "title": "Approve Ember tokens",
+     "status": 0
+    },
+    {
+     "id": "s3",
+     "title": "Write the release note",
+     "status": 0
+    },
+    {
+     "id": "s4",
+     "title": "Test the launcher with a keyboard",
+     "status": 0
+    },
+    {
+     "id": "s5",
+     "title": "Name the project",
+     "status": 2
+    },
+    {
+     "id": "s6",
+     "title": "Export a backup",
+     "status": 2
+    }
+   ],
+   "notes": [
+    {
+     "id": "s-n1",
+     "body": "# Flint and Ember\n\nFlint is quiet until it is struck. The interface works the same way: black, white and neutral surfaces, then one Ember mark where a decision is needed.\n\n## Rules\n\nOne primary action per view.\nGlass only where something floats.\nStatus in words first, color second.\n\n```\n# Flint and Ember\nsaved as plain Markdown\n```\n",
+     "updated": 1798805400000
+    }
+   ],
+   "missions": [
+    {
+     "id": "m1",
+     "title": "Summarize my notes",
+     "provider": "Local model",
+     "status": 0,
+     "scope": 1,
+     "granted": 3
+    },
+    {
+     "id": "m2",
+     "title": "Group tasks by theme",
+     "provider": "Claude Code",
+     "status": 1,
+     "scope": 3,
+     "granted": 3
+    },
+    {
+     "id": "m3",
+     "title": "Draft the release note",
+     "provider": "Codex",
+     "status": 2,
+     "scope": 1,
+     "granted": 3
+    }
+   ]
+  }
+ ],
+ "agents": [
+  {
+   "id": "a1",
+   "name": "Local model",
+   "kind": "Local model",
+   "scope": 3
+  },
+  {
+   "id": "a2",
+   "name": "Claude Code",
+   "kind": "Claude Code",
+   "scope": 3
+  }
+ ]
+}
