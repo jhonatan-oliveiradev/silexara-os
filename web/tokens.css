@@ -1,0 +1,38 @@
+/* Silexara design tokens, from the Figma collections Monochrome, Scale, Geometry, Material and Motion (v0.4). */
+@font-face{font-family:'Inter';src:url('./fonts/inter-latin.woff2') format('woff2');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Geist Mono';src:url('./fonts/geist-mono-latin.woff2') format('woff2');font-weight:100 900;font-display:swap}
+:root{
+ --font-sans:'Inter',system-ui,sans-serif;--font-mono:'Geist Mono',ui-monospace,monospace;
+ --space-0:0;--space-4:.25rem;--space-8:.5rem;--space-12:.75rem;--space-16:1rem;--space-20:1.25rem;--space-24:1.5rem;--space-28:1.75rem;--space-32:2rem;--space-40:2.5rem;--space-48:3rem;--space-56:3.5rem;--space-64:4rem;--space-80:5rem;--space-96:6rem;
+ --radius-compact:4px;--radius-small:8px;--radius-control:12px;--radius-card:16px;--radius-window:24px;--radius-pill:999px;
+ --size-control:2.75rem;--size-menu-bar:48px;--size-dock-item:52px;--size-sidebar:240px;
+ --duration-press:100ms;--duration-quick:160ms;--duration-base:240ms;--duration-slow:360ms;--duration-loop:1000ms;--duration-fade:120ms;
+ --ease-enter:cubic-bezier(.16,1,.3,1);--ease-move:cubic-bezier(.65,0,.35,1);--ease-exit:cubic-bezier(.4,0,1,1);
+ --travel-small:4px;--travel-base:12px;
+ --blur:blur(20px);
+ --shadow-raised:0 1px 2px rgb(0 0 0/.06),0 4px 12px rgb(0 0 0/.04);
+ --shadow-window:0 2px 4px rgb(0 0 0/.06),0 24px 64px -8px rgb(0 0 0/.16);
+ --shadow-overlay:0 2px 8px rgb(0 0 0/.08),0 32px 80px -12px rgb(0 0 0/.24);
+ --shadow-glass:0 2px 8px rgb(0 0 0/.06),0 16px 48px -8px rgb(0 0 0/.16);
+}
+:root,[data-theme=light]{color-scheme:light;
+ --canvas:#fff;--chrome:#fafafa;--surface:#f7f7f7;--raised:#fff;--inset:#eee;--hover:#f0f0f0;--pressed:#e2e2e2;
+ --text:#000;--muted:#595959;--subtle:#6a6a6a;--border:#818181;--separator:#dfdfdf;
+ --accent:#8f3541;--accent-soft:#f6ebec;--focus:#8f3541;--primary:#8f3541;--primary-hover:#7a2b36;--primary-pressed:#642029;--on-primary:#fff;
+ --action:#000;--on-action:#fff;--disabled:#eee;--on-disabled:#818181;
+ --success:#22613f;--warning:#6f4e0b;--error:#8a3a0c;
+ --glass:rgb(255 255 255/.84);--glass-edge:rgb(255 255 255/.72);--scrim:rgb(0 0 0/.32);--scrim-soft:rgb(0 0 0/.16);
+ --facet-1:#fafafa;--facet-2:#f0f0f0;--facet-3:#e2e2e2}
+[data-theme=dark]{color-scheme:dark;
+ --canvas:#000;--chrome:#0b0b0b;--surface:#141414;--raised:#1b1b1b;--inset:#242424;--hover:#202020;--pressed:#303030;
+ --text:#fff;--muted:#b6b6b6;--subtle:#a1a1a1;--border:#707070;--separator:#303030;
+ --accent:#d08b93;--accent-soft:#2b1a1c;--focus:#d08b93;--primary:#d08b93;--primary-hover:#dda2a9;--primary-pressed:#be7780;--on-primary:#000;
+ --action:#fff;--on-action:#000;--disabled:#242424;--on-disabled:#818181;
+ --success:#8cc7a4;--warning:#d9b56c;--error:#e8a27c;
+ --glass:rgb(21 21 21/.88);--glass-edge:rgb(255 255 255/.12);--scrim:rgb(0 0 0/.64);--scrim-soft:rgb(0 0 0/.4);
+ --facet-1:#0b0b0b;--facet-2:#141414;--facet-3:#202020}
+/* Opaque mode of the Material collection. */
+[data-material=opaque]{--glass:var(--raised);--glass-edge:var(--separator);--blur:none}
+/* Reduced mode of the Motion collection. */
+[data-motion=reduced]{--duration-press:0ms;--duration-quick:0ms;--duration-base:120ms;--duration-slow:120ms;--duration-loop:0ms;--ease-enter:linear;--ease-move:linear;--ease-exit:linear;--travel-small:0px;--travel-base:0px}
+@media(prefers-contrast:more){:root,[data-theme]{--muted:var(--text);--subtle:var(--text);--border:var(--text);--separator:var(--border);--glass:var(--raised);--glass-edge:var(--border);--blur:none}}

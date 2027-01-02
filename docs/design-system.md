@@ -1,37 +1,72 @@
-# SILEXARA — Interface standards
+# SILEXARA: interface standards
 
-The interface is an independent implementation of the product's visual language, informed by Apple's principles of clarity, agency, familiarity and responsive motion. No Apple trademarks, SF Symbols or NX private source are bundled. A privately maintained Figma library is the working design reference; these public tokens are the implementation contract.
+Version 0.3, implemented from Design System v0.4 and the v0.5 screens. The private Figma file is the visual reference. `web/tokens.css` is the implementation contract. No Apple trademarks, SF Symbols or NX private source are bundled.
 
-## Foundations
+## Color
+Absolute black and white, neutrals, and one accent, Ember. Ember marks the main action, the selection and focus. Errors use burnt clay, always with an icon and words.
+
 | Token | Light | Dark |
 | --- | --- | --- |
-| Canvas | #F4F5F7 | #16181D |
-| Chrome | #F8F9FB | #202228 |
-| Surface | #FFFFFF | #22252C |
-| Raised | #FBFCFE | #272B33 |
-| Inset | #EFF1F5 | #171A20 |
-| Line | #DDE1E8 | #353A45 |
-| Text | #17202F | #F0F2F7 |
-| Muted | #596577 | #BAC2D1 |
-| Accent | #285BD5 | #8AAEFF |
-| Accent soft | #E7EFFF | #303F60 |
-| Accent ink | #2448AC | #BDD2FF |
-| Focus surface | #EAF0FB | #263449 |
-| Success | #168652 | #7CE0AC |
-| Danger | #A82A27 | #FFB4AD |
+| canvas | #FFFFFF | #000000 |
+| chrome | #FAFAFA | #0B0B0B |
+| surface | #F7F7F7 | #141414 |
+| raised | #FFFFFF | #1B1B1B |
+| inset | #EEEEEE | #242424 |
+| text | #000000 | #FFFFFF |
+| muted | #595959 | #B6B6B6 |
+| border, for controls | #818181 | #707070 |
+| separator, decorative | #DFDFDF | #303030 |
+| primary, accent, focus | #8F3541 | #D08B93 |
+| accent soft | #F6EBEC | #2B1A1C |
+| error | #8A3A0C | #E8A27C |
+| success | #22613F | #8CC7A4 |
+| warning | #6F4E0B | #D9B56C |
 
-- Spacing is a **4px base** expressed in rem, across gap, padding and margin; borders and optical icon strokes are not spacing.
-- 4, 8, 12, 16, 20, 24, 28, 32, 36, 40, 48, 56 and 64 units. Use semantic tokens, not isolated magic values.
-- System font stack with optical sizing, headings tightened, body legible. Cards 16px; focus surface 20px; controls 44px. Responsive layout, not fixed screenshots.
-- All interface symbols use the original SVG library (`web/icons.mjs`), 24-unit viewBox, 1.6px stroke. No emojis, no icon fonts. Labels describe actions; SVGs are decorative and hidden from screen readers.
-- Neutral, transparent chrome with readable surfaces and high-contrast preference. Light/dark stored locally; no external theme dependency.
-- Immediate pointer-down feedback, short transform/opacity effects, no input lock, no idling motion. 120ms control, 180ms view and 220ms sheet/standard transitions, easing `cubic-bezier(.2,.8,.2,1)`. Movement is eliminated on reduced motion; solid chrome on reduced transparency or increased contrast. Gesture-driven springs with velocity inheritance will be implemented only when gesture interactions exist.
-- Meaningful states: focus, hover, press, disabled, empty, saving, error; preserve keyboard focus and escape. No speculative AI results or connected status.
-- Product copy: accurate, concise, direct, action-oriented; do not promise an integration before it works.
+`scripts/design.test.mjs` computes contrast from these values: 4.5:1 for text pairs, 3:1 for control borders and focus.
+
+## Type, space and shape
+- Inter for the interface, Geist Mono for code and Markdown source. Both are bundled under the SIL Open Font License 1.1 (`web/fonts/`).
+- Spacing follows a 4 px base in rem, for padding, gap and margin. One pixel borders and icon strokes are not spacing.
+- Radii: 4 compact, 8 small, 12 control, 16 card, 24 window. Controls are 44 px high. Menu rows are 36 px and menu bar controls 32 px.
+- Auto Layout maps to flex and grid: padding and gap come from the frame, Fill becomes `flex: 1`, Hug is the natural size.
+
+## Material and motion
+- Glass only where something floats: menu bar, dock, launcher, menus, notifications. **Reduce transparency**, or the system preference, makes it solid.
+- 100 ms press, 160 ms quick, 240 ms base, 360 ms slow. The slow step is used when leaving Home. Input is never locked while something moves.
+- **Reduce motion**, or the system preference, turns every movement into a fade of 120 ms or less.
+
+## Components
+`web/components.mjs` has the building blocks (button, icon button, field, select, checkbox, switch, segmented control, badge, sidebar, page header, notice, state panel, widget, task row, setting row). `web/dialogs.mjs` has the dialog, launcher, menu, bottom sheet and notifications. Use these before writing markup in an app, and add a variant before a second component.
+
+Icons are original SVGs (`web/icons.mjs`), 24 unit view box, 1.6 px stroke, MIT like the rest of the source. They are decorative: the label carries the meaning. No emoji, no icon font.
+
+## Layout
+| Width | Behavior |
+| --- | --- |
+| 1024 px and up | Full desktop. Windows can sit side by side. |
+| 768 to 1023 px | Home in two columns, sidebars of 200 px, windows one over the other. |
+| Below 768 px | One app at a time, tab bar instead of dock, dialogs at the bottom, item menus as a bottom sheet. A dialog with a text field stays at the top, clear of the keyboard. Notices sit 16 px above the tab bar, and lists scroll clear of them. |
+
+An app shows its sidebar only when it has places to choose from and its window is at least 704 px wide.
+
+## Deleting
+| Item | Asks first | Undo |
+| --- | --- | --- |
+| Task, mission | No | Yes, button or Ctrl Z, until the notice is dismissed |
+| Note | Yes | No |
+| Workspace | Yes, with a backup offered | No |
+| Only workspace | Cannot be deleted, and the menu says why | |
+
+After a deletion, focus goes to the item that takes its place. A question that deletes starts with focus on the button that keeps. F2, Delete and Shift F10 work on the row or card in focus.
+
+## Copy and honesty
+Say what happened and what to do next. A concept is labelled Concept and has no fake content. A mission is a draft, reviewed or queued, never running. Meaning never depends on color alone.
 
 ## Curated project skills
 Existing skills: [Writing Product & UX Copy](https://github.com/jhonatan-oliveiradev/agent-skills/blob/main/skills/writing-product-and-ux-copy/SKILL.md), [Designing UI Systems](https://github.com/jhonatan-oliveiradev/agent-skills/blob/main/skills/designing-ui-systems/SKILL.md), [Reviewing Apple Platform Interfaces](https://github.com/jhonatan-oliveiradev/agent-skills/blob/main/skills/reviewing-apple-platform-interfaces/SKILL.md), [Craft Premium Motion](https://github.com/jhonatan-oliveiradev/agent-skills/blob/main/skills/craft-premium-motion/SKILL.md), [Art Directing Web Interfaces](https://github.com/jhonatan-oliveiradev/agent-skills/blob/main/skills/art-directing-web-interfaces/SKILL.md), [Building Project Showcases](https://github.com/jhonatan-oliveiradev/agent-skills/blob/main/skills/building-project-showcases/SKILL.md). Use skills as reference, not runtime dependencies. Read the pinned compiler guidance from [Blood](https://github.com/anomalyco/blood/tree/v0.0.30/skills/blood).
 Primary design references: [Apple HIG](https://developer.apple.com/design/human-interface-guidelines), [WCAG 2.2](https://www.w3.org/TR/WCAG22/). Test with actual browsers; do not claim WCAG conformance from automated checks alone.
 
+Also used for 0.3: Implementing Reference Faithful UI, Auditing Pixel Perfect Frontend and Building Regression Tests, from the same catalog. The catalog has no Blood skill, so the official one from the Blood repository is used.
+
 ## Quality gate
-Run unit tests and real Chromium QA (`scripts/qa.cjs`, `scripts/qa-design.cjs`): keyboard launcher, focus, light/dark, reduced motion, grid sizing, mobile overflow, persistence, core and importer. Visual review light, dark, 390px, keyboard. All source and display status must describe only shipped functionality.
+`node --test scripts/*.test.mjs`, then `scripts/qa.cjs` (flows) and `scripts/qa-design.cjs` (contrast, grid, names, target size, overflow from 320 to 1920 px, zoom, motion, material, forced colors, focus). `scripts/capture.cjs` draws every screen with the design data for review next to Figma. Automated checks do not prove WCAG conformance. Screen reader testing is still to be done.
